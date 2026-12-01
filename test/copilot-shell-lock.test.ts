@@ -44,6 +44,9 @@ function inShell(command: string) {
   return spawnSync(SHELL, args, { cwd: projectDir, encoding: "utf8", windowsHide: true, env: { ...process.env, PATH, Path: PATH } })
 }
 
+/** A shell that starts the CLI, which starts the command: a cold PowerShell on a CI runner alone can take over 10 s. */
+const SHELL_TIMEOUT = 30_000
+
 describe("the command Copilot's pre-shell hook wraps a build in", () => {
   it("runs the original command in the agent's shell and directory, under the lock, and passes on its exit code", () => {
     const lockFile = JSON.stringify(lockFileFor(projectDir)).replace(/"/g, "'")
@@ -56,7 +59,7 @@ describe("the command Copilot's pre-shell hook wraps a build in", () => {
     expect(result.status).toBe(3)
     expect(readFileSync(join(projectDir, "out.txt"), "utf8")).toBe("true")
     expect(existsSync(lockFileFor(projectDir))).toBe(false)
-  })
+  }, SHELL_TIMEOUT)
 })
 
 describe("the wrapped command in PowerShell", () => {
@@ -69,5 +72,5 @@ describe("the wrapped command in PowerShell", () => {
     expect(result.status).toBe(3)
     expect(result.stdout).toContain("marker.txt")
     expect(result.stderr).toBe("")
-  })
+  }, SHELL_TIMEOUT)
 })
