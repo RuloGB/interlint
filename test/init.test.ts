@@ -1883,17 +1883,18 @@ describe("interlint init proposes the protected files", () => {
 
   it("leaves out a rule file whose path starts with any other property", async () => {
     writeFile("config/checkstyle.xml", "<module/>\n")
+    writeFile("config/suppressions.xml", "<suppressions/>\n")
     writeFile(
       "pom.xml",
       `<project>\n  <build>\n    <plugins>\n${plugin(
         "maven-checkstyle-plugin",
-        "          <configLocation>\${rules.dir}/config/checkstyle.xml</configLocation>\n",
+        "          <configLocation>\${rules.dir}/config/checkstyle.xml</configLocation>\n          <suppressionsLocation>\${maven.multiModuleProjectDirectory}/config/suppressions.xml</suppressionsLocation>\n",
       )}    </plugins>\n  </build>\n</project>\n`,
     )
 
     expect((await run("init")).exitCode).toBe(0)
 
-    expect(loadConfig(projectDir).protected).toBeUndefined()
+    expect(loadConfig(projectDir).protected).toEqual(["config/suppressions.xml"])
   })
 
   it("leaves out a rule file the project does not hold, such as one on the classpath", async () => {
