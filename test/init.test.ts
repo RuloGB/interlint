@@ -1858,7 +1858,7 @@ describe("interlint init proposes the protected files", () => {
       "pom.xml",
       `<project>\n  <modules>\n    <module>core</module>\n  </modules>\n  <build>\n    <pluginManagement>\n      <plugins>\n${plugin(
         "spotbugs-maven-plugin",
-        "          <includeFilterFile>\${maven.multiModuleProjectDirectory}/config/spotbugs/include.xml</includeFilterFile>\n          <excludeFilterFile>\${maven.multiModuleProjectDirectory}/config/spotbugs/exclude.xml</excludeFilterFile>\n",
+        "          <excludeFilterFile>\${maven.multiModuleProjectDirectory}/config/spotbugs/exclude.xml</excludeFilterFile>\n",
       )}      </plugins>\n    </pluginManagement>\n  </build>\n</project>\n`,
     )
     writeFile(
@@ -1866,6 +1866,9 @@ describe("interlint init proposes the protected files", () => {
       `<project>\n  <build>\n    <plugins>\n${plugin(
         "maven-pmd-plugin",
         "          <rulesets>\n            <ruleset>\${session.executionRootDirectory}/config/pmd.xml</ruleset>\n          </rulesets>\n",
+      )}${plugin(
+        "spotbugs-maven-plugin",
+        "          <includeFilterFile>\${maven.multiModuleProjectDirectory}/config/spotbugs/include.xml</includeFilterFile>\n",
       )}    </plugins>\n  </build>\n</project>\n`,
     )
 
@@ -1876,6 +1879,21 @@ describe("interlint init proposes the protected files", () => {
       "config/spotbugs/exclude.xml",
       "config/spotbugs/include.xml",
     ])
+  })
+
+  it("leaves out a rule file whose path starts with any other property", async () => {
+    writeFile("config/checkstyle.xml", "<module/>\n")
+    writeFile(
+      "pom.xml",
+      `<project>\n  <build>\n    <plugins>\n${plugin(
+        "maven-checkstyle-plugin",
+        "          <configLocation>\${rules.dir}/config/checkstyle.xml</configLocation>\n",
+      )}    </plugins>\n  </build>\n</project>\n`,
+    )
+
+    expect((await run("init")).exitCode).toBe(0)
+
+    expect(loadConfig(projectDir).protected).toBeUndefined()
   })
 
   it("leaves out a rule file the project does not hold, such as one on the classpath", async () => {
