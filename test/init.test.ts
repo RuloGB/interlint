@@ -1850,6 +1850,53 @@ describe("interlint init proposes the protected files", () => {
     ])
   })
 
+  it("reads the properties that name the reactor's root as the project's directory, in any module", async () => {
+    writeFile("config/spotbugs/include.xml", "<FindBugsFilter/>\n")
+    writeFile("config/spotbugs/exclude.xml", "<FindBugsFilter/>\n")
+    writeFile("config/pmd.xml", "<ruleset/>\n")
+    writeFile(
+      "pom.xml",
+      `<project>\n  <modules>\n    <module>core</module>\n  </modules>\n  <build>\n    <pluginManagement>\n      <plugins>\n${plugin(
+        "spotbugs-maven-plugin",
+        "          <excludeFilterFile>\${maven.multiModuleProjectDirectory}/config/spotbugs/exclude.xml</excludeFilterFile>\n",
+      )}      </plugins>\n    </pluginManagement>\n  </build>\n</project>\n`,
+    )
+    writeFile(
+      "core/pom.xml",
+      `<project>\n  <build>\n    <plugins>\n${plugin(
+        "maven-pmd-plugin",
+        "          <rulesets>\n            <ruleset>\${session.executionRootDirectory}/config/pmd.xml</ruleset>\n          </rulesets>\n",
+      )}${plugin(
+        "spotbugs-maven-plugin",
+        "          <includeFilterFile>\${maven.multiModuleProjectDirectory}/config/spotbugs/include.xml</includeFilterFile>\n",
+      )}    </plugins>\n  </build>\n</project>\n`,
+    )
+
+    expect((await run("init")).exitCode).toBe(0)
+
+    expect(loadConfig(projectDir).protected).toEqual([
+      "config/pmd.xml",
+      "config/spotbugs/exclude.xml",
+      "config/spotbugs/include.xml",
+    ])
+  })
+
+  it("leaves out a rule file whose path starts with any other property", async () => {
+    writeFile("config/checkstyle.xml", "<module/>\n")
+    writeFile("config/suppressions.xml", "<suppressions/>\n")
+    writeFile(
+      "pom.xml",
+      `<project>\n  <build>\n    <plugins>\n${plugin(
+        "maven-checkstyle-plugin",
+        "          <configLocation>\${rules.dir}/config/checkstyle.xml</configLocation>\n          <suppressionsLocation>\${maven.multiModuleProjectDirectory}/config/suppressions.xml</suppressionsLocation>\n",
+      )}    </plugins>\n  </build>\n</project>\n`,
+    )
+
+    expect((await run("init")).exitCode).toBe(0)
+
+    expect(loadConfig(projectDir).protected).toEqual(["config/suppressions.xml"])
+  })
+
   it("leaves out a rule file the project does not hold, such as one on the classpath", async () => {
     writeFile(
       "pom.xml",

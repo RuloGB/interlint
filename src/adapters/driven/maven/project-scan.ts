@@ -102,6 +102,8 @@ export function scanProject(projectDir: string): ProjectFacts {
 const RULE_FILE_SETTING = /<(configLocation|suppressionsLocation|ruleset|excludeFilterFile|includeFilterFile)>\s*([^<]*?)\s*<\/\1>/g
 /** How a POM names its own directory at the start of a path. */
 const BASEDIR = /^\$\{(?:project\.)?basedir\}[\\/]/
+/** How a POM names the reactor's root, the project's directory, at the start of a path. */
+const ROOT_DIR = /^\$\{(?:maven\.multiModuleProjectDirectory|session\.executionRootDirectory)\}[\\/]/
 
 /**
  * The rule files the builds of the project's modules name and the project holds, sorted. A setting that names a URL,
@@ -113,9 +115,11 @@ function ruleFilesOf(projectDir: string, modules: string[]): string[] {
     if (!existsSync(pom)) return []
     const xml = readFileSync(pom, "utf8").replace(XML_COMMENTS, " ").replace(UNUSED_SECTIONS, " ")
     return [...xml.matchAll(RULE_FILE_SETTING)].flatMap((match) => {
-      const value = (match[2] ?? "").replace(BASEDIR, "")
+      const setting = match[2] ?? ""
+      const base = ROOT_DIR.test(setting) ? projectDir : module
+      const value = setting.replace(ROOT_DIR, "").replace(BASEDIR, "")
       if (value === "" || value.includes("${") || value.includes(":") || value.startsWith("/")) return []
-      const path = relative(projectDir, join(module, value)).split(sep).join("/")
+      const path = relative(projectDir, join(base, value)).split(sep).join("/")
       return path.startsWith("..") || !existsSync(join(projectDir, path)) ? [] : [path]
     })
   })
