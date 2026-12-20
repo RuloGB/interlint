@@ -33,6 +33,12 @@ export function failedLine(failed: string[]): string {
   return `✗ Interlint · checks failed after this edit: ${failed.join(", ")}`
 }
 
+/** The line that tells the user why a stop blocked or let the task end with failures: the first line of its text. */
+export function stopLine(text: string): string {
+  const [first = ""] = text.split("\n")
+  return `✗ ${first.replace(/^Interlint: /, "Interlint · ")}`
+}
+
 export function withNotice(text: string, notice: string): string {
   if (notice === "") return text
   return text === "" ? notice : `${text.trimEnd()}\n\n${notice}`

@@ -384,7 +384,8 @@ describe("protected files in GitHub Copilot", () => {
 
     const { stdout } = await copilot("stop", { stop_hook_active: false })
 
-    expect(JSON.parse(stdout).reason).toContain(`  ${CHECKSTYLE} (changed)`)
+    // The answer comes after the line for the user.
+    expect(JSON.parse(stdout.trimEnd().split("\n").at(-1) ?? "").reason).toContain(`  ${CHECKSTYLE} (changed)`)
   })
 })
 

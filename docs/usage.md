@@ -514,7 +514,7 @@ Sometimes you do not want Interlint for a while, such as when you asked for one 
 
 The checks look at the whole project, not at the lines that changed. If, after you resume, the agent changes a project where something broke during the pause, that failure shows up: Interlint cannot tell when it came in. It is the same with failures that were there before the session started.
 
-Each agent reads your message through its own hook, which `interlint init --agent <agent>` writes: `UserPromptSubmit` in Claude Code and Codex, `userPromptSubmitted` in GitHub Copilot, and the plugin's prompt hook in OpenCode. Run `init` again if your hooks come from an older Interlint; `interlint doctor` tells you. GitHub Copilot shows nothing a prompt hook writes, so there the messages go to Copilot's log. In OpenCode the pause lives in the plugin: restarting OpenCode resumes Interlint.
+Each agent reads your message through its own hook, which `interlint init --agent <agent>` writes: `UserPromptSubmit` in Claude Code and Codex, `userPromptSubmitted` in GitHub Copilot, and the plugin's prompt hook in OpenCode. Run `init` again if your hooks come from an older Interlint; `interlint doctor` tells you. In GitHub Copilot the messages go to Copilot's log, and Copilot CLI also shows them as [progress lines](copilot.md#what-you-see). The GitHub Copilot app shows none of them. In OpenCode the pause lives in the plugin: restarting OpenCode resumes Interlint.
 
 ## Multi-module projects and workspaces
 
