@@ -56,6 +56,13 @@ Besides `interlint.yaml` (see [Using Interlint](usage.md)), this writes `.github
 
 Copilot runs the hooks of a repository only in a folder you trust. In a folder you have not trusted, it skips them without telling you; its log in `~/.copilot/logs` says so. Trust the folder when Copilot asks, or add it to `trustedFolders` in `~/.copilot/config.json`.
 
+In the GitHub Copilot app:
+
+- The app asks you to trust a repository the first time you open a session in it. You can check it in **Settings**, under **Repositories**: the repository shows **Repository trust: Trusted**.
+- A session that was already open when you trusted the repository runs without hooks. Start a new session.
+- The app runs each session in a worktree of the repository, under `copilot-worktrees`. Trust covers all of them.
+- To check that a session runs the hooks, look in the newest `github-app.*.log` in `~/.copilot/logs`. The line that creates the session ends with `repository_hooks_trusted=true`, or `false` when it runs without them.
+
 Copilot Business and Enterprise can turn hooks off for an organization. Then Interlint does not run.
 
 ## What the hooks do
@@ -69,7 +76,20 @@ Copilot Business and Enterprise can turn hooks off for an organization. Then Int
 - **When a subagent starts,** `subagent-start` keeps a fingerprint of each project's files, so its stop can tell what it changed by any means, such as a shell command.
 - **When a subagent finishes,** `subagent-stop` runs the checks of the projects holding the files that subagent changed with an edit tool, and of the projects whose files changed since it started, such as through a shell command. A subagent that changed no file runs nothing. The subagent waits until the checks end, whether they pass or fail, and only then does the main agent get its answer. If a check fails, the subagent cannot stop and gets the failures. After 3 blocks in a row it lets the subagent stop, and the main agent's `stop` gets the failures it could not fix.
 
-Copilot has no way for a hook to show you a message. When the checks pass, the hooks answer nothing. When the task ends after 3 blocks, the failures, the checks that passed and any notice go to stderr, which Copilot keeps in its log. A notice for the agent, such as a [FreezingArchRule store frozen from broken classes](usage.md#freezingarchrule-store-frozen-from-broken-classes), comes after the failures when a stop blocks.
+### What you see
+
+`user-prompt`, `post-edit`, `stop` and `subagent-stop` write progress lines for you. Copilot never gives them to the agent:
+
+- The confirmation of `interlint: pause` and `interlint: resume`, and `ℹ Interlint · paused in this session.` at the task end while Interlint is paused.
+
+- `Interlint: running checks` while the checks run longer than 2 seconds. It goes away when they end.
+- `✓ Interlint · checks passed: architecture (3.2s)` when they pass. `subagent-stop` does not write it: the main agent's task end does.
+- `✗ Interlint · checks failed after this edit: architecture` when an edit's checks fail.
+- `✗ Interlint · the task cannot end yet (attempt 1 of 3).` when a stop blocks, and `✗ Interlint · the checks still fail after 3 attempts, so the task may end.` when it lets the task end.
+
+Copilot CLI shows them in its timeline (tested with Copilot CLI 1.0.129). **The GitHub Copilot app does not show them** (tested with the app's Copilot runtime 1.0.126), nor any other hook output, such as a `systemMessage`. Whether the Copilot agent in VS Code shows them was not tested. In the app, you see Interlint only through the agent: it fixes the failures it gets, and its answer says so. To see what ran, read your [metrics](usage.md#metrics).
+
+When the task ends after 3 blocks, the failures, the checks that passed and any notice also go to stderr, which Copilot keeps in its log. A notice for the agent, such as a [FreezingArchRule store frozen from broken classes](usage.md#freezingarchrule-store-frozen-from-broken-classes), comes after the failures when a stop blocks.
 
 The count of blocks and the files each subagent changed are kept in your user's state directory, as for [Claude Code](claude-code.md).
 
@@ -102,5 +122,5 @@ Copilot also runs the hooks in `.claude/settings.json`. There they could not blo
 
 | Exit code | Meaning |
 |---|---|
-| 0 | The hook ran. For `pre-edit`, stdout holds `"permissionDecision": "ask"` with the question for you when the edit changes a protected file. For `pre-shell`, stdout holds `modifiedArgs` with the wrapped command when the command runs Maven. When a check failed, stdout holds the answer: `additionalContext` with the failures for `post-edit`, or `"decision": "block"` with the failures as `reason` for `stop` and `subagent-stop`. Otherwise stdout is empty |
+| 0 | The hook ran. For `pre-edit`, stdout holds `"permissionDecision": "ask"` with the question for you when the edit changes a protected file. For `pre-shell`, stdout holds `modifiedArgs` with the wrapped command when the command runs Maven. When a check failed, stdout holds the answer: `additionalContext` with the failures for `post-edit`, or `"decision": "block"` with the failures as `reason` for `stop` and `subagent-stop`. Before that answer, `user-prompt`, `post-edit`, `stop` and `subagent-stop` write the [lines for you](#what-you-see), one `{"type": "progress", "message": "..."}` per line, which Copilot keeps out of the answer |
 | 1 | Interlint could not run, for example without `interlint.yaml`. Copilot logs it and the agent goes on |

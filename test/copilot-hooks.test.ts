@@ -4,6 +4,7 @@ import { delimiter, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { copilotHookFiles } from "../src/adapters/driven/agents/copilot-hooks.js"
 import { EDIT_TOOLS, parseCopilotHookInput, SHELL_TOOLS } from "../src/adapters/driving/copilot/hook-input.js"
+import { withRunningNotice } from "../src/adapters/driving/copilot/hook-command.js"
 import { lockedShellCommand } from "../src/adapters/driving/copilot/shell-wrap.js"
 import { main } from "../src/main.js"
 
@@ -108,15 +109,26 @@ function subagentStopInput(agentId = "writer-1", extra: Record<string, unknown> 
   })
 }
 
+/** The progress lines the last hook wrote for the user, which Copilot CLI shows in its timeline. */
+let progress: { message: string; temporary?: boolean }[] = []
+
+/** Runs a Copilot hook. `stdout` is its output without the progress lines, which go to `progress`. */
 async function hook(event: string, stdin: string, cwd = projectDir) {
-  let stdout = ""
+  let written = ""
   let stderr = ""
   const exitCode = await main(["hook", "copilot", event], {
     cwd,
-    stdout: (text) => (stdout += text),
+    stdout: (text) => (written += text),
     stderr: (text) => (stderr += text),
     stdin: async () => stdin,
   })
+  const lines = written.split("\n").filter((line) => line !== "")
+  const isProgress = (line: string) => JSON.parse(line).type === "progress"
+  progress = lines.filter(isProgress).map((line) => {
+    const { type: _, ...rest } = JSON.parse(line)
+    return rest
+  })
+  const stdout = lines.filter((line) => !isProgress(line)).map((line) => `${line}\n`).join("")
   return { exitCode, stdout, stderr }
 }
 
@@ -619,6 +631,90 @@ describe("lockedShellCommand", () => {
 
   it("closes and reopens the bash string around a quote in the project path", () => {
     expect(lockedShellCommand(call("mvn test", "bash"), "/work/it's")).toContain("--cwd '/work/it'\\''s' ")
+  })
+})
+
+describe("the progress lines of the Copilot hooks", () => {
+  it("tells the user which checks failed after an edit, before the context for the agent", async () => {
+    writeCheck("edit", VIOLATIONS_XML)
+
+    const { stdout } = await hook("post-edit", postToolUse(JAVA_FILE()))
+
+    expect(progress).toEqual([{ message: "✗ Interlint · checks failed after this edit: architecture" }])
+    expect(JSON.parse(stdout).additionalContext).toContain("ARCH-01")
+  })
+
+  it("tells the user which checks passed after an edit", async () => {
+    writeCheck("edit", PASSING_XML)
+
+    await hook("post-edit", postToolUse(JAVA_FILE()))
+
+    expect(progress).toEqual([{ message: expect.stringMatching(/^✓ Interlint · checks passed: architecture \(\d+(\.\d+)?m?s\)$/) }])
+  })
+
+  it("writes no line when no check runs", async () => {
+    writeCheck("edit", VIOLATIONS_XML)
+
+    await hook("post-edit", postToolUse(join(projectDir, "README.md")))
+
+    expect(progress).toEqual([])
+  })
+
+  it("tells the user when a stop blocks, and when the task may end with failures", async () => {
+    writeCheck("task-end", VIOLATIONS_XML)
+    await hook("post-edit", postToolUse(join(projectDir, "README.md")))
+
+    await hook("stop", agentStop(false))
+    expect(progress).toEqual([{ message: "✗ Interlint · the task cannot end yet (attempt 1 of 3)." }])
+
+    await hook("stop", agentStop(true))
+    await hook("stop", agentStop(true))
+    await hook("stop", agentStop(true))
+    expect(progress).toEqual([{ message: "✗ Interlint · the checks still fail after 3 attempts, so the task may end." }])
+  })
+
+  it("tells the user when the task-end checks pass", async () => {
+    writeCheck("task-end", PASSING_XML)
+    await hook("post-edit", postToolUse(join(projectDir, "README.md")))
+
+    await hook("stop", agentStop(false))
+
+    expect(progress).toEqual([{ message: expect.stringMatching(/^✓ Interlint · checks passed: architecture \(\d+(\.\d+)?m?s\)$/) }])
+  })
+
+  it("tells the user when a subagent's stop blocks", async () => {
+    writeCheck("task-end", VIOLATIONS_XML)
+    await hook("post-edit", postToolUse(join(projectDir, "README.md"), inSubagent("writer-1")))
+
+    const { stdout } = await hook("subagent-stop", subagentStopInput())
+
+    expect(JSON.parse(stdout).decision).toBe("block")
+    expect(progress).toEqual([{ message: "✗ Interlint · the task cannot end yet (attempt 1 of 3)." }])
+  })
+})
+
+describe("withRunningNotice", () => {
+  function fakeIo() {
+    let stdout = ""
+    return { io: { cwd: ".", stdout: (text: string) => (stdout += text), stderr: () => {} }, written: () => stdout }
+  }
+
+  it("tells the user the checks are running, in a line Copilot drops, once they run longer than the delay", async () => {
+    const { io, written } = fakeIo()
+
+    const result = await withRunningNotice(io, () => new Promise((done) => setTimeout(() => done("ran"), 50)), 10)
+
+    expect(result).toBe("ran")
+    expect(written()).toBe(`${JSON.stringify({ type: "progress", message: "Interlint: running checks", temporary: true })}\n`)
+  })
+
+  it("writes nothing when the checks end before the delay", async () => {
+    const { io, written } = fakeIo()
+
+    await withRunningNotice(io, async () => "ran", 1000)
+    await new Promise((done) => setTimeout(done, 20))
+
+    expect(written()).toBe("")
   })
 })
 

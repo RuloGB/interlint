@@ -438,10 +438,17 @@ describe("pausing Interlint in a Codex session", () => {
 })
 
 describe("pausing Interlint in a GitHub Copilot session", () => {
+  /** The progress lines a Copilot hook writes for the user, one per line of the text. */
+  const progress = (text: string) =>
+    text
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => `${JSON.stringify({ type: "progress", message: line.trimEnd() })}\n`)
+      .join("")
   const copilot = (event: string, input: Record<string, unknown> = {}) =>
     cli(["hook", "copilot", event], JSON.stringify({ sessionId: "copilot-1", cwd: projectDir, timestamp: 1, ...input }))
 
-  it("writes the confirmation to Copilot's log, since Copilot drops a prompt hook's output, and runs no check while paused", async () => {
+  it("writes the confirmation to Copilot's log and as progress, since Copilot drops a prompt hook's answer, and runs no check while paused", async () => {
     project(VIOLATIONS_XML)
 
     const paused = await copilot("user-prompt", { prompt: "interlint: pause" })
@@ -449,9 +456,9 @@ describe("pausing Interlint in a GitHub Copilot session", () => {
     const edited = await copilot("post-edit", { toolName: "create", toolArgs: { path: join(projectDir, ORDER), file_text: "class Order {}\n" } })
     const stopped = await copilot("stop", { stop_hook_active: false })
 
-    expect(paused).toEqual({ exitCode: 0, stdout: "", stderr: `${PAUSED_MESSAGE}\n` })
+    expect(paused).toEqual({ exitCode: 0, stdout: progress(PAUSED_MESSAGE), stderr: `${PAUSED_MESSAGE}\n` })
     expect(edited).toEqual({ exitCode: 0, stdout: "", stderr: "" })
-    expect(stopped).toEqual({ exitCode: 0, stdout: "", stderr: `${PAUSED_REMINDER}\n` })
+    expect(stopped).toEqual({ exitCode: 0, stdout: progress(PAUSED_REMINDER), stderr: `${PAUSED_REMINDER}\n` })
     expect(ran()).toBe(false)
   })
 
@@ -463,7 +470,8 @@ describe("pausing Interlint in a GitHub Copilot session", () => {
     const edited = await copilot("post-edit", { toolName: "create", toolArgs: { path: join(projectDir, ORDER), file_text: "class Order {}\n" } })
 
     expect(prompted).toEqual({ exitCode: 0, stdout: "", stderr: "" })
-    expect(JSON.parse(edited.stdout).additionalContext).toContain("Interlint: the checks fail after this edit.")
+    // The answer comes after the line for the user.
+    expect(JSON.parse(edited.stdout.trimEnd().split("\n").at(-1) ?? "").additionalContext).toContain("Interlint: the checks fail after this edit.")
   })
 })
 

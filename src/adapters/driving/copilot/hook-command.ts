@@ -14,7 +14,16 @@ import type { AgentContext } from "../../../domain/metric.js"
 import { protectedEditQuestion } from "../../../domain/protected-files.js"
 import { type Io, reportError, UsageError } from "../cli/cli-io.js"
 import { projectFiles } from "../cli/project-paths.js"
-import { COPILOT_HOOK_EVENTS, editNote, hookEventNames, isHookEvent, withNotice, withPassed } from "../hooks/hook-text.js"
+import {
+  COPILOT_HOOK_EVENTS,
+  editNote,
+  failedLine,
+  hookEventNames,
+  isHookEvent,
+  stopLine,
+  withNotice,
+  withPassed,
+} from "../hooks/hook-text.js"
 import { type CopilotHookInput, parseCopilotHookInput } from "./hook-input.js"
 import { INTERLINT_PROGRAM, lockedShellCommand } from "./shell-wrap.js"
 
@@ -42,6 +51,30 @@ function answer(io: Io, output: Record<string, unknown>): void {
   io.stdout(`${JSON.stringify(output)}\n`)
 }
 
+/** How long the checks run before the hook tells the user they are running, as the OpenCode plugin does. */
+export const RUNNING_NOTICE_MS = 2 * 1000
+
+/**
+ * Shows the user each line of the text in Copilot CLI's timeline. Copilot reads a progress line before the hook's JSON
+ * output, keeps it out of that output, and never gives it to the agent. The GitHub Copilot app shows none of them.
+ * A temporary line goes away when the next one comes or the hook ends.
+ */
+function tellUser(io: Io, text: string, temporary = false): void {
+  for (const line of text.split("\n")) {
+    if (line.trim() !== "") answer(io, { type: "progress", message: line.trimEnd(), ...(temporary ? { temporary } : {}) })
+  }
+}
+
+/** Runs the checks and, once they run longer than `delayMs`, tells the user they are running. */
+export async function withRunningNotice<T>(io: Io, run: () => Promise<T>, delayMs = RUNNING_NOTICE_MS): Promise<T> {
+  const timer = setTimeout(() => tellUser(io, "Interlint: running checks", true), delayMs)
+  try {
+    return await run()
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * A GitHub Copilot hook, for Copilot CLI, the GitHub Copilot app and the Copilot agent in VS Code, which share one hook
  * system. Any error exits 1: Copilot logs it and the agent goes on.
@@ -67,9 +100,10 @@ export async function copilotHook(args: string[], io: Io, deps: FeedbackDeps): P
       return COPILOT_HOOK_EXIT.pass
     }
 
-    // Copilot drops what a prompt hook writes on stdout, so the message goes to its log with the rest.
+    // Copilot drops a prompt hook's answer, so the message goes to its log with the rest, and to the user as progress.
     if (event === "user-prompt") {
       const message = await userPrompt(projectDir, input.prompt ?? "", input, deps, context())
+      tellUser(io, message)
       if (message !== "") io.stderr(`${message}\n`)
       return COPILOT_HOOK_EXIT.pass
     }
@@ -110,9 +144,16 @@ export async function copilotHook(args: string[], io: Io, deps: FeedbackDeps): P
       }
       const changed = [...linesWritten.keys()]
       if (changed.length === 0) return COPILOT_HOOK_EXIT.pass
-      const { report } = await afterEdit(projectDir, input, changed, deps, linesWritten, context(), true)
+      const { report, passed, failed } = await withRunningNotice(io, () =>
+        afterEdit(projectDir, input, changed, deps, linesWritten, context(), true),
+      )
+      if (report === "") {
+        tellUser(io, passed)
+        return COPILOT_HOOK_EXIT.pass
+      }
+      tellUser(io, failedLine(failed))
       // Copilot appends it to the tool's result, so the agent reads the failures next to the edit that made them.
-      if (report !== "") answer(io, { additionalContext: editNote(report) })
+      answer(io, { additionalContext: editNote(report) })
       return COPILOT_HOOK_EXIT.pass
     }
 
@@ -120,18 +161,22 @@ export async function copilotHook(args: string[], io: Io, deps: FeedbackDeps): P
     if (event === "stop" && input.agentId !== undefined) return COPILOT_HOOK_EXIT.pass
     // A subagent's stop_hook_active is not known to tell a continued stop, so each stop of a subagent continues its
     // count. The count starts again once its checks pass.
-    const { decision, notice, passed } =
+    const { decision, notice, passed } = await withRunningNotice(io, () =>
       event === "subagent-stop"
-        ? await subagentStop(projectDir, { sessionId: input.sessionId, agentId: input.agentId, stopHookActive: true }, deps, context())
-        : await mainStop(projectDir, { sessionId: input.sessionId, stopHookActive: input.stopHookActive }, deps, context(), true)
+        ? subagentStop(projectDir, { sessionId: input.sessionId, agentId: input.agentId, stopHookActive: true }, deps, context())
+        : mainStop(projectDir, { sessionId: input.sessionId, stopHookActive: input.stopHookActive }, deps, context(), true),
+    )
     if (decision.action === "block") {
+      tellUser(io, stopLine(decision.text))
       // Copilot sends the reason to the agent as the next prompt.
       answer(io, { decision: "block", reason: withNotice(decision.text, notice) })
       return COPILOT_HOOK_EXIT.pass
     }
-    // Copilot shows the user nothing a hook writes, so past the limit the failures go to its log with the rest.
+    // Past the limit the task may end. The user sees why in Copilot CLI, and the failures go to Copilot's log.
     const failures = decision.action === "report" && event === "stop" ? decision.text : ""
-    const text = withPassed(withNotice(failures, notice), event === "stop" ? passed : "")
+    const shownPassed = event === "stop" ? passed : ""
+    tellUser(io, withPassed(withNotice(failures === "" ? "" : stopLine(failures), notice), shownPassed))
+    const text = withPassed(withNotice(failures, notice), shownPassed)
     if (text !== "") io.stderr(`${text}\n`)
     return COPILOT_HOOK_EXIT.pass
   } catch (error) {
