@@ -97,7 +97,12 @@ export const fileSubagentReports: SubagentReports = {
     }
   },
   forget(agent) {
-    if (agent.agentId !== undefined) rmSync(stateFile("subagent-reports", agent), { force: true })
+    if (agent.agentId === undefined) return
+    try {
+      rmSync(stateFile("subagent-reports", agent), { force: true })
+    } catch {
+      // Held by another program, such as an antivirus: the report still reaches the main agent.
+    }
   },
 }
 

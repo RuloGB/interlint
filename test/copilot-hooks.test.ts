@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { copilotHookFiles } from "../src/adapters/driven/agents/copilot-hooks.js"
+import { fileSubagentReports } from "../src/adapters/driven/state/agent-state.js"
 import { EDIT_TOOLS, parseCopilotHookInput, SHELL_TOOLS } from "../src/adapters/driving/copilot/hook-input.js"
 import { withRunningNotice } from "../src/adapters/driving/copilot/hook-command.js"
 import { lockedShellCommand } from "../src/adapters/driving/copilot/shell-wrap.js"
@@ -420,6 +421,50 @@ describe("interlint hook copilot subagent-stop", () => {
 
     expect((await hook("subagent-stop", subagentStopInput("writer-2"))).stdout).toBe("")
     expect(JSON.parse((await hook("subagent-stop", subagentStopInput("writer-1"))).stdout).modifiedResponse).toMatch(/^ONE\n/)
+  })
+
+  /** A `userPromptSubmitted` input in a subagent: Copilot gives one for its task, each later message and each block. */
+  function subagentPrompt(prompt: string) {
+    return JSON.stringify({ ...inSubagent("writer-1"), timestamp: 1794468826000, cwd: projectDir, prompt })
+  }
+
+  it("keeps the first report when the subagent gets Interlint's block as its next prompt", async () => {
+    writeWorkspace({ orders: true, billing: false })
+    await subagentEdits("orders/README.md")
+    const blocked = await hook("subagent-stop", subagentStopInput("writer-1", { response: "REPORT" }))
+    await hook("user-prompt", subagentPrompt(JSON.parse(blocked.stdout).reason))
+    writeWorkspace({ orders: false, billing: false })
+
+    const { stdout } = await hook("subagent-stop", subagentStopInput("writer-1", { response: "Fixed." }))
+
+    expect(JSON.parse(stdout).modifiedResponse).toMatch(/^REPORT\n/)
+  })
+
+  it("forgets the report of an interrupted turn when the subagent gets another task", async () => {
+    writeWorkspace({ orders: true, billing: false })
+    await subagentEdits("orders/README.md")
+    await hook("subagent-stop", subagentStopInput("writer-1", { response: "OLD REPORT" }))
+    // The user interrupts it here, so it never stops again, and the main agent then sends it another task.
+    await hook("user-prompt", subagentPrompt("Now rename Order."))
+    await hook("subagent-stop", subagentStopInput("writer-1", { response: "NEW REPORT" }))
+    writeWorkspace({ orders: false, billing: false })
+
+    const { stdout } = await hook("subagent-stop", subagentStopInput("writer-1", { response: "Fixed." }))
+
+    expect(JSON.parse(stdout).modifiedResponse).toMatch(/^NEW REPORT\n/)
+    expect(stdout).not.toContain("OLD REPORT")
+  })
+
+  it("does not fail when a kept report cannot be removed, such as one an antivirus holds", () => {
+    const agent = { sessionId: "session-1", agentId: "writer-1" }
+    fileSubagentReports.save(agent, "REPORT")
+    const dir = join(stateDir, "interlint", "subagent-reports")
+    const file = join(dir, readdirSync(dir)[0]!)
+    // A directory in its place is what removing a file fails on in every system.
+    rmSync(file)
+    mkdirSync(file)
+
+    expect(() => fileSubagentReports.forget(agent)).not.toThrow()
   })
 
   it("counts the blocks of each subagent on its own", async () => {

@@ -5,6 +5,14 @@ import type { AgentRef, StopCounter } from "./ports.js"
 /** The same limit as the OpenCode plugin. */
 export const MAX_CONSECUTIVE_BLOCKS = 3
 
+/** How the text of every block starts. */
+const BLOCKED = "Interlint: the task cannot end yet"
+
+/** Whether a prompt is the text of a block, which Copilot gives the agent as its next prompt. */
+export function isBlockText(prompt: string): boolean {
+  return prompt.includes(BLOCKED)
+}
+
 export type StopDecision = { action: "end" } | { action: "block"; text: string } | { action: "report"; text: string }
 
 export interface StopRequest extends AgentRef {
@@ -42,7 +50,7 @@ export function decideStop(
   if (attempt > MAX_CONSECUTIVE_BLOCKS) return { action: "end" }
   return {
     action: "block",
-    text: `Interlint: the task cannot end yet (attempt ${attempt} of ${MAX_CONSECUTIVE_BLOCKS}).\n\n${blockNote(request, failed)}${report}`,
+    text: `${BLOCKED} (attempt ${attempt} of ${MAX_CONSECUTIVE_BLOCKS}).\n\n${blockNote(request, failed)}${report}`,
   }
 }
 

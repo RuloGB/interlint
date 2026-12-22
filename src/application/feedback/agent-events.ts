@@ -28,7 +28,7 @@ import type {
   SubagentSnapshots,
   TranscriptModel,
 } from "./ports.js"
-import { decideStop, type StopDecision, type StopRequest } from "./stop-policy.js"
+import { decideStop, isBlockText, type StopDecision, type StopRequest } from "./stop-policy.js"
 import { subagentAnswer, type SubagentEnd } from "./subagent-report.js"
 
 export interface FeedbackDeps {
@@ -224,7 +224,8 @@ export async function mainStop(
 /**
  * When the user sends a prompt to the main agent: pauses or resumes Interlint in the session when the prompt holds
  * `interlint: pause` or `interlint: resume` (F26), and gives what the user reads about it. Empty without a mark, and
- * for a subagent's prompt, which the agent writes: nothing the agent writes pauses Interlint.
+ * for a subagent's prompt, which the agent writes: nothing the agent writes pauses Interlint. A subagent's prompt that
+ * is not a block gives it another task, so the report kept from a turn that never ended, as an interrupted one, goes.
  * Resuming checks only what changes from then on: what changed while Interlint was paused is not the agent's to fix.
  * A prompt without a mark takes what changed since the agent's last turn ended as the user's, such as a `git pull`.
  */
@@ -237,6 +238,7 @@ export async function userPrompt(
 ): Promise<string> {
   const mark = pauseMarkOf(prompt)
   const session = agent.sessionId
+  if (agent.agentId !== undefined && !isBlockText(prompt)) deps.subagentReports.forget(agent)
   if (agent.agentId !== undefined || session === "") return ""
   if (mark === undefined) {
     await userTurn(projectDir, session, deps)
