@@ -26,7 +26,7 @@ import { findsCommand, runCommand } from "./adapters/driven/process/command-runn
 import { exitCodeReader } from "./adapters/driven/process/exit-code-reader.js"
 import { lookupExecutable } from "./adapters/driven/process/executable-lookup.js"
 import { runShell } from "./adapters/driven/process/shell-runner.js"
-import { fileSessionPauses, fileStopCounter, fileSubagentFiles, fileSubagentSnapshots } from "./adapters/driven/state/agent-state.js"
+import { fileSessionPauses, fileStopCounter, fileSubagentFiles, fileSubagentReports, fileSubagentSnapshots } from "./adapters/driven/state/agent-state.js"
 import { fileChangeTracker } from "./adapters/driven/state/change-tracker.js"
 import { headlessPdf } from "./adapters/driven/browser/headless-pdf.js"
 import { fileMetrics, fileMetricsSource, fileSessionMetrics } from "./adapters/driven/state/file-metrics.js"
@@ -79,6 +79,7 @@ const DEPS: CliDeps = {
     checking,
     subagentFiles: fileSubagentFiles,
     subagentSnapshots: fileSubagentSnapshots,
+    subagentReports: fileSubagentReports,
     stops: fileStopCounter,
     transcriptModel,
     pauses: fileSessionPauses,

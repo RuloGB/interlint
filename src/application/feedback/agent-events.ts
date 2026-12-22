@@ -24,15 +24,18 @@ import type {
   SessionPauses,
   StopCounter,
   SubagentFiles,
+  SubagentReports,
   SubagentSnapshots,
   TranscriptModel,
 } from "./ports.js"
 import { decideStop, type StopDecision, type StopRequest } from "./stop-policy.js"
+import { subagentAnswer, type SubagentEnd } from "./subagent-report.js"
 
 export interface FeedbackDeps {
   checking: CheckProjectDeps
   subagentFiles: SubagentFiles
   subagentSnapshots: SubagentSnapshots
+  subagentReports: SubagentReports
   stops: StopCounter
   transcriptModel: TranscriptModel
   pauses: SessionPauses
@@ -97,28 +100,48 @@ export function subagentStart(projectDir: string, agent: AgentRef, deps: Feedbac
  * reviewer, has nothing of its own to fix. Unless the stop is blocked, its files are forgotten and the fingerprints
  * taken again for its next turn: they passed, or after the last attempt the main agent's stop, which checks every
  * changed project, gets them. In a session the user paused Interlint in, it ends without a check.
+ * `response` is the answer the subagent stops with, from an agent whose hooks can replace it: the first one a block
+ * holds back is kept, and comes back in `answer` when the subagent ends.
  */
 export async function subagentStop(
   projectDir: string,
   request: StopRequest,
   deps: FeedbackDeps,
   context?: AgentContext,
-): Promise<StopOutcome> {
-  if (isPaused(request.sessionId, deps)) return { decision: { action: "end" }, notice: "", passed: "" }
+  response?: string,
+): Promise<SubagentStopOutcome> {
+  const unchecked = (): SubagentStopOutcome => ({
+    decision: { action: "end" },
+    notice: "",
+    passed: "",
+    ...keptAnswer(request, { checks: "not-run" }, response, deps),
+  })
+  if (isPaused(request.sessionId, deps)) return unchecked()
   const snapshot = deps.subagentSnapshots.read(request)
   const files = filesToCheck(projectDir, snapshot, deps.subagentFiles.list(request), deps)
-  if (files.length === 0) return { decision: { action: "end" }, notice: "", passed: "" }
+  if (files.length === 0) return unchecked()
   const { report, notice, passed, failed } = await checkProject(
     projectDir,
     { when: "task-end", files, changedOnly: true, agent: context },
     deps.checking,
   )
   const decision = decideStop(request, report, failed, deps.stops)
-  if (decision.action !== "block") {
-    deps.subagentFiles.forget(request)
-    if (snapshot !== undefined) deps.subagentSnapshots.save(request, projectFingerprints(projectDir, deps))
+  if (decision.action === "block") {
+    if (response !== undefined && deps.subagentReports.read(request) === undefined) deps.subagentReports.save(request, response)
+    return { decision, notice, passed }
   }
-  return { decision, notice, passed }
+  deps.subagentFiles.forget(request)
+  if (snapshot !== undefined) deps.subagentSnapshots.save(request, projectFingerprints(projectDir, deps))
+  const end: SubagentEnd = report === "" ? { checks: "pass" } : { checks: "fail", failures: report }
+  return { decision, notice, passed, ...keptAnswer(request, end, response, deps) }
+}
+
+/** The answer of a subagent that ends after a block, with the report kept then, which is forgotten. None without one. */
+function keptAnswer(agent: AgentRef, end: SubagentEnd, last: string | undefined, deps: FeedbackDeps): { answer?: string } {
+  const first = deps.subagentReports.read(agent)
+  if (first === undefined) return {}
+  deps.subagentReports.forget(agent)
+  return { answer: subagentAnswer(first, end, last ?? "") }
 }
 
 /**
@@ -294,4 +317,9 @@ export interface StopOutcome {
   decision: StopDecision
   notice: string
   passed: string
+}
+
+/** What a subagent's stop does. `answer` replaces its last answer, for the agent that delegated the work. */
+export interface SubagentStopOutcome extends StopOutcome {
+  answer?: string
 }

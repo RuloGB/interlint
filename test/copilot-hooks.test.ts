@@ -359,7 +359,67 @@ describe("interlint hook copilot subagent-stop", () => {
       expect(JSON.parse((await hook("subagent-stop", subagentStopInput())).stdout).reason).toContain(`(attempt ${attempt} of 3)`)
     }
     const fourth = await hook("subagent-stop", subagentStopInput())
-    expect({ exitCode: fourth.exitCode, stdout: fourth.stdout }).toEqual({ exitCode: 0, stdout: "" })
+    expect(fourth.exitCode).toBe(0)
+    expect(JSON.parse(fourth.stdout)).not.toHaveProperty("decision")
+  })
+
+  it("gives the main agent the first report, the last answer and the failures once the attempts run out", async () => {
+    writeWorkspace({ orders: true, billing: false })
+    await subagentEdits("orders/README.md")
+    const answers = ["REPORT: changed Order.java.", "Still blocked.", "Blocked again."]
+    for (const response of answers) {
+      const output = JSON.parse((await hook("subagent-stop", subagentStopInput("writer-1", { response }))).stdout)
+      expect(Object.keys(output)).toEqual(["decision", "reason"])
+    }
+
+    const { stdout } = await hook("subagent-stop", subagentStopInput("writer-1", { response: "I cannot fix it." }))
+
+    const output = JSON.parse(stdout)
+    expect(Object.keys(output)).toEqual(["modifiedResponse"])
+    expect(output.modifiedResponse).toMatch(/^REPORT: changed Order\.java\.\n/)
+    expect(output.modifiedResponse).toContain("They still fail after 3 attempts")
+    expect(output.modifiedResponse).toContain("✗ orders/checkstyle")
+    expect(output.modifiedResponse).toContain("I cannot fix it.")
+    expect(output.modifiedResponse).not.toContain("Blocked again.")
+  })
+
+  it("gives the main agent the first report with the last answer once the subagent fixed the failures", async () => {
+    writeWorkspace({ orders: true, billing: false })
+    await subagentEdits("orders/README.md")
+    await hook("subagent-stop", subagentStopInput("writer-1", { response: "REPORT: changed Order.java." }))
+    writeWorkspace({ orders: false, billing: false })
+
+    const { stdout } = await hook("subagent-stop", subagentStopInput("writer-1", { response: "Fixed the import." }))
+
+    expect(JSON.parse(stdout).modifiedResponse).toBe(
+      "REPORT: changed Order.java.\n\n---\n\nInterlint: the checks failed after this report, so the subagent went on to fix them. They pass now.\n\nThe subagent's last answer:\n\nFixed the import.",
+    )
+    // The next turn of the same subagent never gets this turn's report.
+    await subagentEdits("orders/README.md")
+    expect((await hook("subagent-stop", subagentStopInput())).stdout).toBe("")
+  })
+
+  it("keeps the first report when the user pauses Interlint before the subagent stops again", async () => {
+    writeWorkspace({ orders: true, billing: false })
+    await subagentEdits("orders/README.md")
+    await hook("subagent-stop", subagentStopInput("writer-1", { response: "REPORT" }))
+    await hook("user-prompt", JSON.stringify({ sessionId: "session-1", cwd: projectDir, prompt: "interlint: pause" }))
+
+    const { stdout } = await hook("subagent-stop", subagentStopInput("writer-1", { response: "Last." }))
+
+    expect(JSON.parse(stdout).modifiedResponse).toMatch(/^REPORT\n[^]*They did not run again\.[^]*Last\.$/)
+  })
+
+  it("keeps each subagent's report apart, and leaves the answer alone when there was none to keep", async () => {
+    writeWorkspace({ orders: true, billing: false })
+    await subagentEdits("orders/README.md", "writer-1")
+    await subagentEdits("orders/README.md", "writer-2")
+    await hook("subagent-stop", subagentStopInput("writer-1", { response: "ONE" }))
+    await hook("subagent-stop", subagentStopInput("writer-2", { response: undefined }))
+    writeWorkspace({ orders: false, billing: false })
+
+    expect((await hook("subagent-stop", subagentStopInput("writer-2"))).stdout).toBe("")
+    expect(JSON.parse((await hook("subagent-stop", subagentStopInput("writer-1"))).stdout).modifiedResponse).toMatch(/^ONE\n/)
   })
 
   it("counts the blocks of each subagent on its own", async () => {

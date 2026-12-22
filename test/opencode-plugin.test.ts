@@ -527,7 +527,7 @@ describe("OpenCode plugin with subagents", () => {
     expect(sent).toEqual([
       {
         sessionID: "writer",
-        text: `Interlint: the task cannot end yet (attempt 1 of ${MAX_CONSECUTIVE_BLOCKS}).\n\nFix these failures yourself before you answer: asking how to proceed does not end the task. After ${MAX_CONSECUTIVE_BLOCKS} attempts they go to the agent that delegated this work.\n\n${VIOLATIONS.output}`,
+        text: `Interlint: the task cannot end yet (attempt 1 of ${MAX_CONSECUTIVE_BLOCKS}).\n\nFix these failures yourself before you answer: asking how to proceed does not end the task. After ${MAX_CONSECUTIVE_BLOCKS} attempts they go to the agent that delegated this work. That agent may read only your last answer, so make it the full report of your whole task, not only of these fixes. If you cannot fix a failure, add to it what fails and why.\n\n${VIOLATIONS.output}`,
         resume: true,
       },
     ])
@@ -878,7 +878,7 @@ function heldChecks() {
 }
 
 const BACKGROUND_STARTED = { content: "started", metadata: { sessionID: "writer", status: "running" } }
-const WRITER_BLOCK = `Interlint: the task cannot end yet (attempt 1 of ${MAX_CONSECUTIVE_BLOCKS}).\n\nFix these failures yourself before you answer: asking how to proceed does not end the task. After ${MAX_CONSECUTIVE_BLOCKS} attempts they go to the agent that delegated this work.\n\n${VIOLATIONS.output}`
+const WRITER_BLOCK = `Interlint: the task cannot end yet (attempt 1 of ${MAX_CONSECUTIVE_BLOCKS}).\n\nFix these failures yourself before you answer: asking how to proceed does not end the task. After ${MAX_CONSECUTIVE_BLOCKS} attempts they go to the agent that delegated this work. That agent may read only your last answer, so make it the full report of your whole task, not only of these fixes. If you cannot fix a failure, add to it what fails and why.\n\n${VIOLATIONS.output}`
 
 describe("OpenCode plugin holding a subagent until its checks pass", () => {
   it("runs a subagent's checks before it goes idle, and gives it the failures to fix in the same execution", async () => {

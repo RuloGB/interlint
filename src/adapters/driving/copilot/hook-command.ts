@@ -5,6 +5,7 @@ import {
   type FeedbackDeps,
   mainStop,
   sessionStart,
+  type SubagentStopOutcome,
   subagentStart,
   subagentStop,
   userPrompt,
@@ -161,9 +162,9 @@ export async function copilotHook(args: string[], io: Io, deps: FeedbackDeps): P
     if (event === "stop" && input.agentId !== undefined) return COPILOT_HOOK_EXIT.pass
     // A subagent's stop_hook_active is not known to tell a continued stop, so each stop of a subagent continues its
     // count. The count starts again once its checks pass.
-    const { decision, notice, passed } = await withRunningNotice(io, () =>
+    const { decision, notice, passed, answer: kept }: SubagentStopOutcome = await withRunningNotice(io, () =>
       event === "subagent-stop"
-        ? subagentStop(projectDir, { sessionId: input.sessionId, agentId: input.agentId, stopHookActive: true }, deps, context())
+        ? subagentStop(projectDir, { sessionId: input.sessionId, agentId: input.agentId, stopHookActive: true }, deps, context(), input.response)
         : mainStop(projectDir, { sessionId: input.sessionId, stopHookActive: input.stopHookActive }, deps, context(), true),
     )
     if (decision.action === "block") {
@@ -178,6 +179,8 @@ export async function copilotHook(args: string[], io: Io, deps: FeedbackDeps): P
     tellUser(io, withPassed(withNotice(failures === "" ? "" : stopLine(failures), notice), shownPassed))
     const text = withPassed(withNotice(failures, notice), shownPassed)
     if (text !== "") io.stderr(`${text}\n`)
+    // Copilot gives the main agent only the subagent's last answer, or this one in its place.
+    if (kept !== undefined) answer(io, { modifiedResponse: kept })
     return COPILOT_HOOK_EXIT.pass
   } catch (error) {
     reportError(error, io)

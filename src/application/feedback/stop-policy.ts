@@ -67,7 +67,7 @@ function blockNote(request: StopRequest, failed: readonly string[]): string {
 }
 
 /** The same words as the OpenCode plugin's. */
-const SUBAGENT_BLOCK_NOTE = `Fix these failures yourself before you answer: asking how to proceed does not end the task. After ${MAX_CONSECUTIVE_BLOCKS} attempts they go to the agent that delegated this work.\n\n`
+const SUBAGENT_BLOCK_NOTE = `Fix these failures yourself before you answer: asking how to proceed does not end the task. After ${MAX_CONSECUTIVE_BLOCKS} attempts they go to the agent that delegated this work. That agent may read only your last answer, so make it the full report of your whole task, not only of these fixes. If you cannot fix a failure, add to it what fails and why.\n\n`
 
 /** The same words as the OpenCode plugin's. */
 const MAIN_BLOCK_NOTE =

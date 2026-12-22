@@ -31,6 +31,17 @@ export interface SubagentSnapshots {
 }
 
 /**
+ * Remembers the answer a subagent gave when its stop was first blocked: the report of its work, which its later
+ * answers replace. Each hook run is its own process, so the store outlives it.
+ */
+export interface SubagentReports {
+  save(agent: AgentRef, report: string): void
+  /** None when no stop was blocked, or the agent's hooks do not give the answer. */
+  read(agent: AgentRef): string | undefined
+  forget(agent: AgentRef): void
+}
+
+/**
  * The model of the last answer in a Claude Code session's transcript, or in the transcript of its subagent `agentId`.
  * None when it cannot be read.
  */
