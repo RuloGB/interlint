@@ -2460,8 +2460,9 @@ describe("holdProjectLock", () => {
     scratch = mkdtempSync(join(tmpdir(), "interlint-plugin-lock-"))
   })
 
-  afterEach(() => {
-    rmSync(scratch, { recursive: true, force: true })
+  afterEach(async () => {
+    // Windows does not remove the working directory of a process that is still ending, such as the holder.
+    await vi.waitFor(() => rmSync(scratch, { recursive: true, force: true }), { timeout: 5_000 })
   })
 
   it("holds the lock until it releases it", async () => {
