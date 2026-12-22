@@ -215,12 +215,13 @@ function mainBlockText(attempt: number, output: string): string {
 
 /**
  * The message that resumes a subagent whose task-end checks failed. A subagent that answers with a question instead
- * of a fix only spends an attempt: nobody answers it, and its parent waits.
+ * of a fix only spends an attempt: nobody answers it, and its parent waits. One that answers only about the fixes
+ * loses the report of its work, since its parent reads its last answer.
  */
 function subagentBlockText(attempt: number, output: string): string {
   return blockText(
     attempt,
-    `Fix these failures yourself before you answer: asking how to proceed does not end the task. After ${MAX_CONSECUTIVE_BLOCKS} attempts they go to the agent that delegated this work.\n\n${output}`,
+    `Fix these failures yourself before you answer: asking how to proceed does not end the task. After ${MAX_CONSECUTIVE_BLOCKS} attempts they go to the agent that delegated this work. That agent may read only your last answer, so make it the full report of your whole task, not only of these fixes. If you cannot fix a failure, add to it what fails and why.\n\n${output}`,
   )
 }
 

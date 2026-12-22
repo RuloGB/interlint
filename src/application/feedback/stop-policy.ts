@@ -5,6 +5,14 @@ import type { AgentRef, StopCounter } from "./ports.js"
 /** The same limit as the OpenCode plugin. */
 export const MAX_CONSECUTIVE_BLOCKS = 3
 
+/** How the text of every block starts. */
+const BLOCKED = "Interlint: the task cannot end yet"
+
+/** Whether a prompt is the text of a block, which Copilot gives the agent as its next prompt. */
+export function isBlockText(prompt: string): boolean {
+  return prompt.includes(BLOCKED)
+}
+
 export type StopDecision = { action: "end" } | { action: "block"; text: string } | { action: "report"; text: string }
 
 export interface StopRequest extends AgentRef {
@@ -42,7 +50,7 @@ export function decideStop(
   if (attempt > MAX_CONSECUTIVE_BLOCKS) return { action: "end" }
   return {
     action: "block",
-    text: `Interlint: the task cannot end yet (attempt ${attempt} of ${MAX_CONSECUTIVE_BLOCKS}).\n\n${blockNote(request, failed)}${report}`,
+    text: `${BLOCKED} (attempt ${attempt} of ${MAX_CONSECUTIVE_BLOCKS}).\n\n${blockNote(request, failed)}${report}`,
   }
 }
 
@@ -67,7 +75,7 @@ function blockNote(request: StopRequest, failed: readonly string[]): string {
 }
 
 /** The same words as the OpenCode plugin's. */
-const SUBAGENT_BLOCK_NOTE = `Fix these failures yourself before you answer: asking how to proceed does not end the task. After ${MAX_CONSECUTIVE_BLOCKS} attempts they go to the agent that delegated this work.\n\n`
+const SUBAGENT_BLOCK_NOTE = `Fix these failures yourself before you answer: asking how to proceed does not end the task. After ${MAX_CONSECUTIVE_BLOCKS} attempts they go to the agent that delegated this work. That agent may read only your last answer, so make it the full report of your whole task, not only of these fixes. If you cannot fix a failure, add to it what fails and why.\n\n`
 
 /** The same words as the OpenCode plugin's. */
 const MAIN_BLOCK_NOTE =

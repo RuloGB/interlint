@@ -6,6 +6,7 @@ import type {
   SessionPauses,
   StopCounter,
   SubagentFiles,
+  SubagentReports,
   SubagentSnapshots,
 } from "../../../application/feedback/ports.js"
 import { userStateDir, writeWhole } from "./user-state.js"
@@ -70,6 +71,37 @@ export const fileSubagentSnapshots: SubagentSnapshots = {
       return Object.fromEntries(Object.entries(fingerprints).filter(([, value]) => typeof value === "string"))
     } catch {
       return undefined
+    }
+  },
+}
+
+/** The report of each blocked subagent, in a file per session and subagent. One it cannot keep or read is lost. */
+export const fileSubagentReports: SubagentReports = {
+  save(agent, report) {
+    if (agent.agentId === undefined) return
+    const file = stateFile("subagent-reports", agent)
+    if (writeWhole(file, report)) {
+      try {
+        forgetStaleRecords(dirname(file))
+      } catch {
+        // The report is kept; only the cleanup is lost.
+      }
+    }
+  },
+  read(agent) {
+    if (agent.agentId === undefined) return undefined
+    try {
+      return readFileSync(stateFile("subagent-reports", agent), "utf8")
+    } catch {
+      return undefined
+    }
+  },
+  forget(agent) {
+    if (agent.agentId === undefined) return
+    try {
+      rmSync(stateFile("subagent-reports", agent), { force: true })
+    } catch {
+      // Held by another program, such as an antivirus: the report still reaches the main agent.
     }
   },
 }
@@ -140,7 +172,7 @@ export const fileStopCounter: StopCounter = {
 
 /** A state file of the session, or of one of its subagents. */
 function stateFile(
-  kind: "claude-code-stop" | "claude-code-subagents" | "subagent-snapshots" | "paused-sessions",
+  kind: "claude-code-stop" | "claude-code-subagents" | "subagent-snapshots" | "subagent-reports" | "paused-sessions",
   { sessionId, agentId }: AgentRef,
 ): string {
   // Hashed, because the IDs come from the hook input and go into a path. The main agent keeps its old name.

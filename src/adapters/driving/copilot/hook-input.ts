@@ -23,6 +23,8 @@ export interface CopilotHookInput {
   transcriptPath?: string
   /** The user's prompt, in a `userPromptSubmitted` hook. */
   prompt?: string
+  /** The subagent's answer, in a `subagentStop` hook. */
+  response?: string
   /** The command a shell tool is about to run, with the tool's arguments as Copilot gave them. */
   shell?: CopilotShellCall
 }
@@ -56,7 +58,7 @@ export function parseCopilotHookInput(text: string): CopilotHookInput {
     throw new CopilotHookInputError("the hook input on stdin is not JSON")
   }
   if (!isObject(value)) throw new CopilotHookInputError("the hook input on stdin is not a JSON object")
-  const { sessionId, parentAgentId, cwd, toolName, toolArgs, stop_hook_active, agentId, agentType, agentName, transcriptPath, prompt } =
+  const { sessionId, parentAgentId, cwd, toolName, toolArgs, stop_hook_active, agentId, agentType, agentName, transcriptPath, prompt, response } =
     value
   const session = nonEmpty(agentId) === undefined ? undefined : nonEmpty(parentAgentId)
   return {
@@ -68,6 +70,7 @@ export function parseCopilotHookInput(text: string): CopilotHookInput {
     agentType: nonEmpty(agentType) ?? nonEmpty(agentName),
     transcriptPath: nonEmpty(transcriptPath),
     ...(typeof prompt === "string" ? { prompt } : {}),
+    ...(nonEmpty(response) === undefined ? {} : { response: nonEmpty(response) }),
     ...shellOf(toolName, toolArgs),
   }
 }

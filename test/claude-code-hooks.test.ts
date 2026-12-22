@@ -369,7 +369,7 @@ describe("interlint hook claude-code subagent-stop", () => {
     expect(exitCode).toBe(2)
     expect(stdout).toBe("")
     expect(stderr).toMatch(
-      /^Interlint: the task cannot end yet \(attempt 1 of 3\)\.\n\nFix these failures yourself before you answer: asking how to proceed does not end the task\. After 3 attempts they go to the agent that delegated this work\.\n\n✗ architecture · ARCH-01/,
+      /^Interlint: the task cannot end yet \(attempt 1 of 3\)\.\n\nFix these failures yourself before you answer: asking how to proceed does not end the task\. After 3 attempts they go to the agent that delegated this work\. That agent may read only your last answer, so make it the full report of your whole task, not only of these fixes\. If you cannot fix a failure, add to it what fails and why\.\n\n✗ architecture · ARCH-01/,
     )
   })
 
