@@ -24,8 +24,11 @@ export interface CommandResult {
   droppedLines?: number
 }
 
-/** Runs a check's `run` command in the project directory. */
-export type CommandRunner = (command: string, cwd: string) => Promise<CommandResult>
+/**
+ * Runs a check's `run` command in the project directory. `files`, relative to `cwd`, are the edited files the command
+ * may limit itself to. Without them, or when they cannot all be given to it, it has to check the whole project.
+ */
+export type CommandRunner = (command: string, cwd: string, files?: string[]) => Promise<CommandResult>
 
 /** Whether an executable, such as the Maven Daemon, is on the PATH. */
 export type ExecutableLookup = (name: string) => boolean

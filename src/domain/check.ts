@@ -1,3 +1,5 @@
+import { globPattern } from "./protected-files.js"
+
 export const REPORTS = ["archunit", "maven", "jacoco", "eslint", "depcruise", "exit-code"] as const
 export const WHENS = ["edit", "task-end"] as const
 
@@ -63,7 +65,7 @@ export const EDIT_SHOWS_CHANGED_FILES_ONLY: Record<Report, boolean> = {
   "exit-code": false,
 }
 
-/** Whether `file`, relative to the project, is a source the check verifies. */
+/** Whether `file`, relative to the project, is a source of the checks with this report format. */
 export function isSourceOf(report: Report, file: string): boolean {
   const extensions = SOURCE_EXTENSIONS[report]
   if (extensions === "any") return true
@@ -91,6 +93,11 @@ export interface Check {
    * it runs on whichever comes first. It has no effect at task end.
    */
   lines?: number
+  /**
+   * For a team command, the paths or globs of the files whose edit runs it, relative to the check's project and
+   * `/`-separated. Absent, an edit of any file does. It has no effect at task end.
+   */
+  triggers?: string[]
 }
 
 /** Whether an `edit` check waits for its edits to add up to `every` or `lines`, instead of running on each one. */
@@ -109,6 +116,21 @@ export function editsAreDue(check: Check, sources: number, lines: number): boole
 /** Whether `file`, relative to the directory of `interlint.yaml` and `/`-separated, is inside the check's project. */
 export function isInProjectOf(check: Check, file: string): boolean {
   return check.dir === undefined || file.startsWith(`${check.dir}/`)
+}
+
+/** `file`, relative to the directory of `interlint.yaml` and inside the check's project, relative to that project. */
+export function inProject(check: Check, file: string): string {
+  return check.dir === undefined ? file : file.slice(check.dir.length + 1)
+}
+
+/**
+ * Whether an edit of `file`, relative to the directory of `interlint.yaml` and inside the check's project, runs the
+ * check: it matches one of its `triggers` or, without them, is a source of its report format.
+ */
+export function isTriggeredBy(check: Check, file: string): boolean {
+  if (check.triggers === undefined) return isSourceOf(check.report, file)
+  const path = inProject(check, file)
+  return check.triggers.some((pattern) => globPattern(pattern).test(path))
 }
 
 /** `path`, relative to the check's project, as a path relative to the directory of `interlint.yaml`. */

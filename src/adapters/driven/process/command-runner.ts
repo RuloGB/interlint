@@ -6,6 +6,12 @@ import type { CommandResult, CommandRunner } from "../../../application/checking
 /** Keeps memory bounded on chatty builds; only the end of the output is ever shown. */
 const MAX_OUTPUT_CHARS = 64 * 1024
 
+/** Gives a command the edited files, one per line. Only its process has it. */
+const FILES_VARIABLE = "INTERLINT_FILES"
+
+/** Windows takes at most 32,767 characters in a variable. The same limit everywhere, so a check does the same on each. */
+const MAX_FILES_CHARS = 32_000
+
 /** The exit codes a POSIX shell gives a command it cannot run (126) or cannot find (127). */
 const POSIX_NOT_STARTED = [126, 127]
 
@@ -79,8 +85,20 @@ export function didNotStart(
   return POSIX_NOT_STARTED.includes(exitCode) && !shFindsCommand(command, cwd, env)
 }
 
+/**
+ * Interlint's own environment, with the edited files when there are some. A list that is too long, or with a path that
+ * has a line break, is left out whole: a command given only part of it would miss files without knowing.
+ */
+function environment(files: string[] = []): NodeJS.ProcessEnv {
+  const env = { ...process.env }
+  delete env[FILES_VARIABLE]
+  const list = files.join("\n")
+  const whole = list.length <= MAX_FILES_CHARS && !files.some((file) => /[\r\n]/.test(file))
+  return files.length > 0 && whole ? { ...env, [FILES_VARIABLE]: list } : env
+}
+
 /** Runs a check's `run` command through the shell, as the team would type it. */
-export const runCommand: CommandRunner = (command, cwd) =>
+export const runCommand: CommandRunner = (command, cwd, files) =>
   new Promise((done) => {
     let output = ""
     let droppedLines = 0
@@ -101,6 +119,7 @@ export const runCommand: CommandRunner = (command, cwd) =>
     // windowsHide: a parent without a console, such as an agent's desktop app, would otherwise get a console window.
     const child = spawn(platformCommand, {
       cwd,
+      env: environment(files),
       shell: true,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,

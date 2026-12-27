@@ -4,8 +4,9 @@ import {
   EDIT_SHOWS_CHANGED_FILES_ONLY,
   editsAreDue,
   fromRoot,
+  inProject,
   isInProjectOf,
-  isSourceOf,
+  isTriggeredBy,
   type Report,
   waitsForEdits,
 } from "../../domain/check.js"
@@ -221,14 +222,14 @@ export async function runEditChecks(
   const checks = touched.filter(
     (check) =>
       check.when === "edit" &&
-      changedFiles.some((file) => isInProjectOf(check, file) && isSourceOf(check.report, file)) &&
+      changedFiles.some((file) => isInProjectOf(check, file) && isTriggeredBy(check, file)) &&
       (daemon || !usesMaven(check.run)),
   )
   if (checks.length === 0) return []
   return deps.lock(projectDir, async () => {
     const due = new Map<Check, string[]>()
     for (const check of checks) {
-      const edited = changedFiles.filter((file) => isInProjectOf(check, file) && isSourceOf(check.report, file))
+      const edited = changedFiles.filter((file) => isInProjectOf(check, file) && isTriggeredBy(check, file))
       if (!waitsForEdits(check)) {
         due.set(check, edited)
         continue
@@ -240,7 +241,7 @@ export async function runEditChecks(
         continue
       }
       // A file can stop being a source of the check, as when its `dir` or `report` changed since it was saved.
-      const sources = listed.filter(({ file }) => isInProjectOf(check, file) && isSourceOf(check.report, file))
+      const sources = listed.filter(({ file }) => isInProjectOf(check, file) && isTriggeredBy(check, file))
       const pending = withEdits(sources, [...new Set(edited)], linesWritten)
       const lines = pending.reduce((sum, edit) => sum + edit.lines, 0)
       // Unsaved, the files would be forgotten and the check might never run at edit: it runs now instead.
@@ -363,19 +364,17 @@ async function runInOrder(
     const files = edited.map((file) => inProject(check, file))
     const scoped = scope ? scope(command, files, checkDirOf(projectDir, check)) : command
     const onlyFiles = EDIT_SHOWS_CHANGED_FILES_ONLY[check.report] ? edited : undefined
-    outcomes.push(await runCheck(projectDir, check, scoped, deps, onlyFiles))
+    // Interlint cannot limit a team command itself: the command gets the files and may do it.
+    const given = check.report === "exit-code" ? files : undefined
+    outcomes.push(await runCheck(projectDir, check, scoped, deps, onlyFiles, given))
   }
   return outcomes
 }
 
-/** `file`, relative to the directory of `interlint.yaml` and inside the check's project, relative to that project. */
-function inProject(check: Check, file: string): string {
-  return check.dir === undefined ? file : file.slice(check.dir.length + 1)
-}
-
 /**
  * Runs one check in its own directory. Its reports are read there, and their paths given from `projectDir`.
- * With `onlyFiles`, relative to `projectDir`, only the failures in those files are shown.
+ * With `onlyFiles`, relative to `projectDir`, only the failures in those files are shown. `given`, relative to the
+ * check's directory, are the edited files its command gets.
  *
  * A Maven check first removes the classes an IDE compiled with errors, so Maven compiles them again. An IDE that
  * builds automatically can still write some while the check runs: when the check fails and such classes appeared,
@@ -387,14 +386,15 @@ async function runCheck(
   command: string,
   deps: CheckDeps,
   onlyFiles?: string[],
+  given?: string[],
 ): Promise<CheckOutcome> {
   const checkDir = checkDirOf(projectDir, check)
   const maven = usesMaven(command)
   if (maven) deps.removeBrokenClasses(checkDir)
-  const first = await attempt(checkDir, check, command, deps)
+  const first = await attempt(checkDir, check, command, deps, given)
   const failed = first.exitCode !== 0 || first.typesWithoutPackage !== undefined
   const retry = maven && failed && deps.removeBrokenClasses(checkDir).length > 0
-  const result = retry ? await attempt(checkDir, check, command, deps) : first
+  const result = retry ? await attempt(checkDir, check, command, deps, given) : first
   if (retry) result.durationMs += first.durationMs
   return outcomeOf(check, command, deps.readers[check.report], result, onlyFiles)
 }
@@ -403,11 +403,17 @@ interface Attempt extends CommandResult, ReportResult {
   durationMs: number
 }
 
-async function attempt(checkDir: string, check: Check, command: string, { run, readers }: CheckDeps): Promise<Attempt> {
+async function attempt(
+  checkDir: string,
+  check: Check,
+  command: string,
+  { run, readers }: CheckDeps,
+  given?: string[],
+): Promise<Attempt> {
   const reader = readers[check.report]
   const before = reader.snapshot(checkDir)
   const startedAt = performance.now()
-  const ran = await run(command, checkDir)
+  const ran = await run(command, checkDir, given)
   const durationMs = Math.round(performance.now() - startedAt)
   const read = reader.read(checkDir, before, ran.output, ran, command)
   // A command that always exits 0 failed when its output says so: it then counts as having exited with 1.

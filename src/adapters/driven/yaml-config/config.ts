@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { parse, stringify } from "yaml"
 import { ConfigError } from "../../../application/checking/ports.js"
 import type { ConfigFile } from "../../../application/setup/ports.js"
-import { type Check, type Config, REPORTS, TASK_END_ONLY, WHENS } from "../../../domain/check.js"
+import { type Check, type Config, type Report, REPORTS, TASK_END_ONLY, WHENS } from "../../../domain/check.js"
 
 export const CONFIG_FILE = "interlint.yaml"
 
@@ -46,18 +46,35 @@ export function loadConfig(projectDir: string): Config {
   }
 }
 
-/**
- * The paths or globs of `protected:`, `/`-separated and without `./`. One outside the project is rejected: Interlint
- * protects the project's own files only.
- */
+/** The paths or globs of `protected:`. */
 function optionalProtected(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return undefined
   if (!Array.isArray(value)) throw invalid("protected must be a list of paths or globs")
-  return value.map((entry, index) => {
+  return projectPatterns(value, "protected", CONFIG_FILE)
+}
+
+/**
+ * The paths or globs of the files whose edit runs a team command. The other report formats have their own sources, so
+ * they take none.
+ */
+function optionalTriggers(entry: Record<string, unknown>, report: Report, at: string): string[] | undefined {
+  const value = entry.triggers
+  if (value === undefined) return undefined
+  if (report !== "exit-code") throw invalid(`${at}.triggers needs report exit-code (got report ${report})`)
+  if (!Array.isArray(value) || value.length === 0) throw invalid(`${at}.triggers must be a non-empty list of paths or globs`)
+  return projectPatterns(value, `${at}.triggers`, "the check's directory")
+}
+
+/**
+ * Paths or globs `/`-separated and without `./`. One outside the project is rejected: Interlint looks at the project's
+ * own files only.
+ */
+function projectPatterns(entries: unknown[], at: string, base: string): string[] {
+  return entries.map((entry, index) => {
     const segments = typeof entry === "string" ? entry.split(/[\\/]/).filter((segment) => segment !== "" && segment !== ".") : []
     const absolute = typeof entry === "string" && (/^[\\/]/.test(entry) || /^[A-Za-z]:/.test(entry))
     if (typeof entry !== "string" || segments.length === 0 || absolute || segments.includes("..")) {
-      throw invalid(`protected[${index}] must be a path or glob inside the project, relative to ${CONFIG_FILE} (got ${JSON.stringify(entry)})`)
+      throw invalid(`${at}[${index}] must be a path or glob inside the project, relative to ${base} (got ${JSON.stringify(entry)})`)
     }
     return segments.join("/")
   })
@@ -72,6 +89,7 @@ function parseCheck(entry: unknown, at: string): Check {
   const run = requireString(entry, "run", at)
   const report = requireOneOf(entry, "report", REPORTS, at)
   const when = requireOneOf(entry, "when", WHENS, at)
+  const triggers = optionalTriggers(entry, report, at)
   const taskEndOnly = TASK_END_ONLY[report]
   if (when !== "task-end" && taskEndOnly !== undefined) {
     throw invalid(`${at}.when must be task-end with report ${report}, since ${taskEndOnly} (got "${when}")`)
@@ -84,6 +102,7 @@ function parseCheck(entry: unknown, at: string): Check {
     ...(dir === undefined ? {} : { dir }),
     ...(every === undefined ? {} : { every }),
     ...(lines === undefined ? {} : { lines }),
+    ...(triggers === undefined ? {} : { triggers }),
   }
 }
 

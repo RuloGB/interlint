@@ -376,10 +376,44 @@ A failure shows the check, the exit code and the last lines of the command's out
 - The agent gets the last 60 lines of the output, enough for two or three failing tests of Vitest or Jest, or Maven's test results. When the output is longer, its first line says how many earlier lines were cut, such as `… 40 earlier lines cut`.
 - A command that does not exist or cannot start, such as a typo in `run`, does not count as a failure of the check. It says `the command did not run: it was not found or could not start`, with the last lines of its output, and still blocks. A command that starts but cannot find a tool it runs, such as `npm test` without its test runner installed, fails the check as usual, with that error in its output.
 - `init` never writes this check: Interlint does not know your commands. Add it to `interlint.yaml` yourself.
-- It works with `when`, `every`, `lines` and `dir`, like any check. At edit, any changed file inside its project counts as one of its sources, since Interlint cannot tell what the command checks.
+- It works with `when`, `every`, `lines` and `dir`, like any check. At edit, any changed file inside its project counts as one of its sources, since Interlint cannot tell what the command checks. Name them with [`triggers`](#choosing-which-edits-run-a-command) to run it only after edits of some files.
 - A slow command, such as a whole test suite, belongs in `when: task-end`. In `when: edit` it runs after each edit; give it [`every` or `lines`](#every-n-files-or-lines) if it must run there.
 - At task end with `--changed`, it runs only when its project changed since its checks last passed, like every check. It has no report, so it never passes on [the reports of the agent's own build](#reports-from-the-agents-own-build).
-- Its metrics keep one violation per failing run, with the check's name as its rule.
+- Its metrics keep one violation per failing run, with the check's name as its rule. To count several rules apart, give each its own check.
+
+### Choosing which edits run a command
+
+With `triggers`, a `report: exit-code` check with `when: edit` runs only after an edit of a file that matches one of its paths or globs:
+
+```yaml
+checks:
+  - name: no-npm-lockfile
+    run: node scripts/no-npm-lockfile.mjs
+    report: exit-code
+    when: edit
+    triggers:
+      - "**/package.json"
+      - "**/package-lock.json"
+```
+
+- Without `triggers`, an edit of any file of its project runs the check.
+- Each entry is relative to the directory the check runs in: its `dir`, or that of `interlint.yaml`. It is written as those of [`protected:`](#protected-files): `**` matches any number of directories, `*` any characters within one, and `?` one character. Case does not matter.
+- `triggers` decides when the check runs, not what the command looks at. It has no effect at task end, where the check runs as usual.
+- With `every` or `lines`, only the files that match count.
+- The list cannot be empty, and only `report: exit-code` takes it: the other formats have their own sources.
+
+### Checking only the edited files
+
+At edit, a `report: exit-code` command gets the edited files in the environment variable `INTERLINT_FILES`, so it can check only those and finish sooner. Only the command's own process has the variable: Interlint changes nothing in your system.
+
+```js
+const files = process.env.INTERLINT_FILES?.split("\n")
+// With files, check those. Without them, check the whole project.
+```
+
+- It has one path per line, `/`-separated and relative to the directory the check runs in. With `triggers`, it has only the files that match; with `every` or `lines`, all those edited since the check last passed. A file in it may no longer exist.
+- **Without the variable, check the whole project.** It is never set at task end, nor when the list is longer than 32,000 characters or a path has a line break.
+- A command that does not read it works as before.
 
 ## After each edit
 
@@ -389,7 +423,7 @@ A check with `when: edit` also runs after the agent changes one of its sources:
 interlint check --when edit --file src/main/java/shop/Order.java
 ```
 
-- Only `edit` checks run, and only when a changed file inside the project is one of their sources: `*.java` for `report: archunit` and `report: maven`, and `*.ts`, `*.tsx`, `*.mts`, `*.cts`, `*.js`, `*.jsx`, `*.mjs` and `*.cjs` for `report: eslint` and `report: depcruise`, and any file for `report: exit-code`. A `report: jacoco` check never runs at edit. Any other file, such as `README.md`, runs nothing and exits with 0.
+- Only `edit` checks run, and only when a changed file inside the project is one of their sources: `*.java` for `report: archunit` and `report: maven`, and `*.ts`, `*.tsx`, `*.mts`, `*.cts`, `*.js`, `*.jsx`, `*.mjs` and `*.cjs` for `report: eslint` and `report: depcruise`, and any file for `report: exit-code`, or those its [`triggers`](#choosing-which-edits-run-a-command) match. A `report: jacoco` check never runs at edit. Any other file, such as `README.md`, runs nothing and exits with 0.
 - The output and exit codes are the same as at task end. `--file` can be repeated.
 - `--lines <n>` gives the lines the edit wrote in a file, for checks with [`lines`](#every-n-files-or-lines). Give one `--lines` after each `--file`, as in `--file A.java --lines 12 --file B.java --lines 0`, or none at all: files without it wrote no lines. The agent integrations always give it.
 - With [`mvnd`](https://github.com/apache/maven-mvnd) on the `PATH`, a check whose `run` starts with `mvn`, `mvnw` or `./mvnw` runs with `mvnd` instead, with the same arguments, at edit time and at task end. Keep `./mvnw` in `interlint.yaml` so it works for teammates without `mvnd`.
