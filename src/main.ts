@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import { claudeCodeSettingsFiles } from "./adapters/driven/agents/claude-code-settings.js"
+import { claudeCodeFiles } from "./adapters/driven/agents/claude-code-files.js"
 import { transcriptModel } from "./adapters/driven/agents/claude-code-transcript.js"
 import { codexHookFiles } from "./adapters/driven/agents/codex-hooks.js"
 import { copilotHookFiles } from "./adapters/driven/agents/copilot-hooks.js"
@@ -68,7 +68,7 @@ const checking: CheckProjectDeps = {
 
 const agents = {
   opencode: openCodePluginFiles,
-  "claude-code": claudeCodeSettingsFiles,
+  "claude-code": claudeCodeFiles,
   copilot: copilotHookFiles,
   codex: codexHookFiles,
 }

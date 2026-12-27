@@ -8,18 +8,22 @@ import { dirname, join } from "node:path"
 
 const ROOT = join(import.meta.dirname, "..")
 const AGENTS = {
-  opencode: ".opencode/plugins/interlint/index.ts",
-  "claude-code": ".claude/settings.json",
-  copilot: ".github/hooks/interlint.json",
+  opencode: [".opencode/plugins/interlint/index.ts"],
+  "claude-code": [
+    ".claude/settings.json",
+    ".claude/skills/interlint-rules/SKILL.md",
+    ".claude/skills/interlint-rules/assets/rule-script.mjs",
+  ],
+  copilot: [".github/hooks/interlint.json"],
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "interlint-pack-"))
 try {
   const tarball = pack()
-  for (const [agent, agentFile] of Object.entries(AGENTS)) {
+  for (const [agent, agentFiles] of Object.entries(AGENTS)) {
     const projectDir = mavenProject(agent)
     run("npx", ["--yes", `--package=${tarball}`, "interlint", "init", "--agent", agent], projectDir)
-    for (const file of ["interlint.yaml", agentFile]) {
+    for (const file of ["interlint.yaml", ...agentFiles]) {
       if (!existsSync(join(projectDir, file))) fail(`init --agent ${agent} did not write ${file}`)
     }
     console.log(`ok: npx interlint init --agent ${agent}`)

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { claudeCodeSettingsFiles } from "../src/adapters/driven/agents/claude-code-settings.js"
+import { claudeCodeFiles } from "../src/adapters/driven/agents/claude-code-files.js"
 import { readProjectFile, writeProjectFile } from "../src/adapters/driven/fs/project-files.js"
 import { findsNpxTool } from "../src/adapters/driven/npm/package-bin.js"
 import { stateLocation } from "../src/adapters/driven/state/user-state.js"
@@ -541,7 +541,7 @@ describe("interlint doctor", () => {
       "checks:\n  - name: tests\n    run: node -e \"require('fs').writeFileSync('ran','')\"\n    report: exit-code\n    when: task-end\n",
     )
     fakeExecutable("interlint")
-    for (const file of claudeCodeSettingsFiles(projectDir)) writeProjectFile(projectDir, file)
+    for (const file of claudeCodeFiles(projectDir)) writeProjectFile(projectDir, file)
   }
 
   it("lists every finding as correct and exits 0 when everything is in place (S1)", async () => {
@@ -550,7 +550,7 @@ describe("interlint doctor", () => {
     const { exitCode, stdout } = await run([])
 
     expect(stdout).toContain("✓ check tests: node is found")
-    expect(stdout).toContain("✓ Claude Code: .claude/settings.json is up to date")
+    expect(stdout).toContain("✓ Claude Code: .claude/settings.json, .claude/skills/interlint-rules/SKILL.md, ")
     expect(stdout).toContain("Everything is in order.")
     expect(stdout).not.toContain("✗")
     expect(exitCode).toBe(0)
@@ -570,8 +570,34 @@ describe("interlint doctor", () => {
     expect(exitCode).toBe(1)
   })
 
+  it("names the fix when Claude Code has the hooks but not the interlint-rules skill of this version", async () => {
+    await setUpProject()
+    writeFileSync(join(projectDir, ".claude", "skills", "interlint-rules", "SKILL.md"), "older\n")
+
+    const { exitCode, stdout } = await run([])
+
+    expect(stdout).toContain(
+      "✗ Claude Code: .claude/skills/interlint-rules/SKILL.md is missing or from another version of Interlint",
+    )
+    expect(stdout).toContain("→ run `interlint init --agent claude-code`")
+    expect(exitCode).toBe(1)
+  })
+
   it("exits 1 and names the fix when the agent's hooks were removed (S2, S4)", async () => {
     await setUpProject()
+    writeFileSync(join(projectDir, ".claude", "settings.json"), "{}\n")
+
+    const { exitCode, stdout } = await run([])
+
+    // The interlint-rules skill is still there, so the project was set up for Claude Code.
+    expect(stdout).toContain("✗ Claude Code: .claude/settings.json is missing or from another version of Interlint")
+    expect(stdout).toContain("→ run `interlint init --agent claude-code`")
+    expect(exitCode).toBe(1)
+  })
+
+  it("only warns about Claude Code settings that never had anything of Interlint's (S2, S4)", async () => {
+    await setUpProject()
+    rmSync(join(projectDir, ".claude", "skills"), { recursive: true })
     writeFileSync(join(projectDir, ".claude", "settings.json"), "{}\n")
 
     const { exitCode, stdout } = await run([])

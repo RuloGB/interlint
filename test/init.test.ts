@@ -424,6 +424,51 @@ describe("interlint init --agent claude-code", () => {
     expect(stdout).toContain("Wrote:\n  interlint.yaml\n  .claude/settings.json\n")
   })
 
+  describe("the interlint-rules skill", () => {
+    const SKILL_DIR = join(".claude", "skills", "interlint-rules")
+    const SHIPPED_DIR = join(import.meta.dirname, "..", "integrations", "claude-code", "interlint-rules")
+    const SKILL_FILES = [
+      "SKILL.md",
+      "assets/rule-script.mjs",
+      "references/archunit.md",
+      "references/interlint-config.md",
+      "references/scripts.md",
+    ]
+    const listed = SKILL_FILES.map((file) => `  .claude/skills/interlint-rules/${file}\n`).join("")
+
+    it("is copied into the project, with every file it needs", async () => {
+      const { stdout } = await run("init", "--agent", "claude-code")
+
+      expect(stdout).toContain(`Wrote:\n  interlint.yaml\n  .claude/settings.json\n${listed}`)
+      for (const file of SKILL_FILES) {
+        expect(readFileSync(join(projectDir, SKILL_DIR, file), "utf8")).toBe(readFileSync(join(SHIPPED_DIR, file), "utf8"))
+      }
+    })
+
+    it("replaces a copy of another version and leaves the team's other skills alone", async () => {
+      writeFile(join(SKILL_DIR, "SKILL.md"), "older")
+      writeFile(join(".claude", "skills", "release", "SKILL.md"), "the team's own")
+
+      expect((await run("init", "--agent", "claude-code")).exitCode).toBe(0)
+
+      expect(readFileSync(join(projectDir, SKILL_DIR, "SKILL.md"), "utf8")).toContain("name: interlint-rules")
+      expect(readFileSync(join(projectDir, ".claude", "skills", "release", "SKILL.md"), "utf8")).toBe("the team's own")
+    })
+
+    it("stays as it is when init runs again", async () => {
+      await run("init", "--agent", "claude-code")
+
+      const { stdout } = await run("init", "--agent", "claude-code")
+
+      expect(stdout).toContain(`Unchanged:\n  interlint.yaml\n  .claude/settings.json\n${listed}`)
+    })
+
+    it.each(["opencode", "copilot", "codex"])("is not copied for %s", async (agent) => {
+      expect((await run("init", "--agent", agent)).exitCode).toBe(0)
+      expect(existsSync(join(projectDir, SKILL_DIR))).toBe(false)
+    })
+  })
+
   it("keeps the settings and hooks that are already there", async () => {
     const lint = { matcher: "Write", hooks: [{ type: "command", command: "npm run lint" }] }
     const notify = { hooks: [{ type: "command", command: "notify-send done" }] }
@@ -532,8 +577,9 @@ describe("interlint init --agent claude-code", () => {
     const { exitCode, stdout, stderr } = await run("init", "--agent", "claude-code")
 
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+    expect(stdout).toContain("Wrote:\n  .claude/settings.json\n")
     expect(stdout).toContain(
-      "Wrote:\n  .claude/settings.json\n\nKept:\n  interlint.yaml (differs from what init would write; rerun with --force to replace it)\n",
+      "Kept:\n  interlint.yaml (differs from what init would write; rerun with --force to replace it)\n",
     )
     expect(readConfig()).toBe("# The team's own config\n")
     expect(JSON.parse(readSettings()).hooks.Stop).toEqual([{ hooks: [STOP] }])
