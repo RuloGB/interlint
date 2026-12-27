@@ -232,6 +232,44 @@ checks:
     )
   })
 
+  it("reads the triggers of a team command, /-separated and without ./", () => {
+    writeConfig(`checks:
+  - name: no-npm
+    run: node no-npm.mjs
+    report: exit-code
+    when: edit
+    triggers: ["./**/package.json", 'scripts\\*.mjs']
+`)
+
+    expect(loadConfig(projectDir).checks).toEqual([
+      { name: "no-npm", run: "node no-npm.mjs", report: "exit-code", when: "edit", triggers: ["**/package.json", "scripts/*.mjs"] },
+    ])
+  })
+
+  it.each(["", "[]", "package.json", "[1]", '["../a.json"]', '["/a.json"]', '["C:/a.json"]'])("rejects triggers: %s", (value) => {
+    writeConfig(`checks:
+  - name: no-npm
+    run: node no-npm.mjs
+    report: exit-code
+    when: edit
+    triggers: ${value}
+`)
+
+    expect(() => loadConfig(projectDir)).toThrow(/^interlint\.yaml: checks\[0\]\.triggers(\[0\])? must be /)
+  })
+
+  it("rejects triggers in a check that is not a team command", () => {
+    writeConfig(`checks:
+  - name: eslint
+    run: npx eslint .
+    report: eslint
+    when: edit
+    triggers: ["**/*.ts"]
+`)
+
+    expect(() => loadConfig(projectDir)).toThrow("interlint.yaml: checks[0].triggers needs report exit-code (got report eslint)")
+  })
+
   it("reads how many written lines a check waits for, with every or without it", () => {
     writeConfig(`
 checks:

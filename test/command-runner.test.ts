@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cmdFindsCommand, runCommand, shFindsCommand, toPlatformCommand } from "../src/adapters/driven/process/command-runner.js"
 
 describe("toPlatformCommand", () => {
@@ -104,6 +104,31 @@ describe("runCommand", () => {
     writeFileSync(join(cwd, "nested.mjs"), "process.exit(127)\n")
 
     expect(await runCommand("node nested.mjs", cwd)).toEqual({ exitCode: 127, output: "" })
+  })
+
+  describe("the files given to the command", () => {
+    const show = "node show.mjs"
+
+    beforeEach(() => writeFileSync(join(cwd, "show.mjs"), "console.log(JSON.stringify(process.env.INTERLINT_FILES ?? null))"))
+    afterEach(() => vi.unstubAllEnvs())
+
+    const shown = async (files?: string[]) => JSON.parse((await runCommand(show, cwd, files)).output)
+
+    it("are in INTERLINT_FILES, one per line", async () => {
+      expect(await shown(["src/A.java", "with space/ñ & %PATH%.java"])).toBe("src/A.java\nwith space/ñ & %PATH%.java")
+      expect(process.env.INTERLINT_FILES).toBeUndefined()
+    })
+
+    it("leave INTERLINT_FILES unset when there are none, even when Interlint itself has it", async () => {
+      vi.stubEnv("INTERLINT_FILES", "from/outside.java")
+
+      expect(await shown()).toBeNull()
+    })
+
+    it("leave INTERLINT_FILES unset when the list cannot be given whole", async () => {
+      expect(await shown(Array.from({ length: 2000 }, (_, index) => `src/main/java/shop/Order${index}.java`))).toBeNull()
+      expect(await shown(["a\nb.java"])).toBeNull()
+    })
   })
 
   it("marks a command that does not exist as not found", async () => {

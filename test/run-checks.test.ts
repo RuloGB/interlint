@@ -1003,3 +1003,76 @@ describe("the command output", () => {
     expect(seen).toEqual(["[ERROR] Failed to execute goal"])
   })
 })
+
+describe("a team command at edit", () => {
+  const command: Check = { name: "no-npm", run: "node no-npm.mjs", report: "exit-code", when: "edit" }
+
+  /** The files each run was given: `undefined` when it was given none. */
+  function withGivenFiles(mvnd = false) {
+    const { deps } = fakeDeps({ mvnd })
+    const given: (string[] | undefined)[] = []
+    deps.run = async (_command, _cwd, files) => {
+      given.push(files)
+      return { exitCode: 0, output: "" }
+    }
+    return { deps, given }
+  }
+
+  it("runs after an edit of any file without triggers", async () => {
+    const { deps, launched } = fakeDeps({ mvnd: false })
+
+    await runEditChecks("/repo", config(command), ["README.md"], deps)
+
+    expect(launched).toEqual(["node no-npm.mjs"])
+  })
+
+  it("runs only after an edit of a file that matches its triggers", async () => {
+    const { deps, launched } = fakeDeps({ mvnd: false })
+    const check: Check = { ...command, triggers: ["**/package.json", "scripts/*.mjs"] }
+
+    await runEditChecks("/repo", config(check), ["README.md", "scripts/deep/a.mjs"], deps)
+    expect(launched).toEqual([])
+
+    await runEditChecks("/repo", config(check), ["package.json"], deps)
+    await runEditChecks("/repo", config(check), ["scripts/a.mjs"], deps)
+    expect(launched).toHaveLength(2)
+  })
+
+  it("matches its triggers from its dir", async () => {
+    const { deps, given } = withGivenFiles()
+    const check: Check = { ...command, dir: "web", triggers: ["package.json"] }
+
+    await runEditChecks("/repo", config(check), ["package.json", "web/package.json"], deps)
+
+    expect(given).toEqual([["package.json"]])
+  })
+
+  it("counts only the files that match its triggers for every", async () => {
+    const { deps, given } = withGivenFiles()
+    const check: Check = { ...command, triggers: ["**/*.java"], every: 2 }
+
+    await runEditChecks("/repo", config(check), ["A.java", "README.md"], deps)
+    expect(given).toEqual([])
+
+    await runEditChecks("/repo", config(check), ["B.java"], deps)
+    expect(given).toEqual([["A.java", "B.java"]])
+  })
+
+  it("gets the edited files, and none at task end, where triggers do not count", async () => {
+    const { deps, given } = withGivenFiles()
+    const check: Check = { ...command, triggers: ["*.md"] }
+
+    await runEditChecks("/repo", config(check), ["README.md", "A.java"], deps)
+    await runTaskEndChecks("/repo", config(check), deps, { changedOnly: true, files: ["A.java"] })
+
+    expect(given).toEqual([["README.md"], undefined])
+  })
+
+  it("is the only kind of check that gets the edited files", async () => {
+    const { deps, given } = withGivenFiles()
+
+    await runEditChecks("/repo", config(scriptEdit), ["A.java"], deps)
+
+    expect(given).toEqual([undefined])
+  })
+})

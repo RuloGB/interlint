@@ -129,6 +129,7 @@ Requires Node 22 or later and one of these:
 | `when: task-end` | Runs only at task end. |
 | `every: <n>` | With `when: edit`, waits until `n` distinct source files were edited. |
 | `lines: <n>` | With `when: edit`, waits until `n` lines were written in its sources. |
+| `triggers:` | With `when: edit` and `report: exit-code`, the paths and globs of the files whose edit runs your command. Without it, any file does. |
 | `protected:` | Paths and globs of the files the agent may change only with your approval. `interlint.yaml` always is. |
 
 For example, to run ArchUnit once the agent has written 200 lines, so a log line in three files waits for task end but a new feature does not:
