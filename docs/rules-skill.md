@@ -1,0 +1,50 @@
+# Turn the rules of AGENTS.md into checks
+
+A rule that is only written in `AGENTS.md` is a request: the agent may forget it. The `interlint-rules` skill finds the rules no tool checks and writes the checks with you. It is one skill for every agent Interlint supports.
+
+## Install it
+
+`interlint init --agent <agent>` installs it in your user's skills folder, for all your projects. It writes nothing of the skill in the project, so there is nothing to commit:
+
+| Agent | Folder | How to run it |
+|---|---|---|
+| Claude Code | `~/.claude/skills/interlint-rules/` | `/interlint-rules` |
+| Codex | `~/.agents/skills/interlint-rules/` | `$interlint-rules` |
+| GitHub Copilot | `~/.agents/skills/interlint-rules/` | `/interlint-rules` |
+| OpenCode | `~/.agents/skills/interlint-rules/` | `@interlint-rules` |
+
+You can also ask for it in your own words, such as "use interlint-rules to check the rules of AGENTS.md".
+
+- The skill is Interlint's own: do not edit it. `init` replaces a copy that differs.
+- After you update Interlint, run `init --agent <agent>` again in any project, so the skill matches the installed version. `interlint doctor` warns when it is missing or from another version. The checks work without it.
+- When the folder cannot be written, `init` says so and still sets up the project.
+- Claude Code asks before it reads the skill's references, since they are outside the project. Allow it: without them, the skill writes nothing.
+- To remove it, delete its folder.
+
+## What it does
+
+1. **It shows a table with every rule:** the ones a tool already checks, the ones that can be checked and the ones that stay as text, with the reason. It also names the tools you are missing and the rules they would cover.
+2. **You choose which rules to turn into checks.** It writes an ArchUnit test for what shows in the compiled code, such as "never call `LocalDateTime.now()` without a `Clock`", and a script for what only shows in the files, such as the names of your SQL migrations. The scripts go to `scripts/interlint/`, one per rule.
+3. **It proves each check:** it must report a bad example and accept a good one, both temporary. It also counts how many times your project already breaks the rule.
+4. **You approve each check** and when it runs: after edits or at task end. Nothing is turned on before that.
+5. **It adds the approved checks** to `interlint.yaml` and their files to [`protected:`](usage.md#protected-files), and runs `interlint doctor` and `interlint check`.
+
+The skill uses your agent's model, which can misread a rule: read each check before you approve it. Once approved, a check runs without AI. The skill never edits `AGENTS.md` and does not fix the violations it finds.
+
+## Approve the change of `interlint.yaml`
+
+`interlint.yaml` is always protected, so the change needs your approval:
+
+- **Claude Code and GitHub Copilot** ask you before the edit. Allow it.
+- **Codex and OpenCode** cannot tell Interlint that you allowed an edit. The skill asks you to send `interlint: pause`, makes the changes, and asks you to send `interlint: resume`. See [Pausing Interlint](usage.md#pausing-interlint).
+
+## Violations you already have
+
+You can accept them for now, so only new ones block the agent:
+
+- An ArchUnit rule is frozen with `FreezingArchRule`. ArchUnit removes the violations that get fixed from its store, `archunit_store/` by default. In `protected:`, that change would block the task, so the skill leaves the store out. Interlint does not warn when an agent adds violations to it: look at its changes in review.
+- A script gets a list beside it, such as `scripts/interlint/migration-names.known.txt`. When you fix one of its violations, delete its line.
+
+## Limits
+
+It covers Maven projects, with ArchUnit tests and scripts. It recommends Checkstyle, PMD or SpotBugs when they fit a rule better, but does not write their rules yet. In a project without Maven it gives only the table.

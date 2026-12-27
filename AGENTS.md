@@ -6,10 +6,12 @@ Guide for AI coding agents working on this repository. For what Interlint does, 
 
 Interlint is a Node CLI (`interlint`, TypeScript, ESM) that runs a project's existing checks (ArchUnit, Checkstyle, PMD, SpotBugs and JaCoCo on Maven; ESLint and dependency-cruiser on npm projects) inside an AI agent's session and feeds violations back to the agent. It integrates with:
 
-- **Claude Code** through hooks written to `.claude/settings.json` and the `interlint-rules` skill in `integrations/claude-code/interlint-rules/` ([docs/claude-code.md](docs/claude-code.md)).
+- **Claude Code** through hooks written to `.claude/settings.json` ([docs/claude-code.md](docs/claude-code.md)).
 - **GitHub Copilot** through hooks written to `.github/hooks/interlint.json` ([docs/copilot.md](docs/copilot.md)).
 - **Codex** through hooks written to `.codex/hooks.json` ([docs/codex.md](docs/codex.md)).
 - **OpenCode** through the plugin in `integrations/opencode/interlint/` ([docs/opencode.md](docs/opencode.md)).
+
+`interlint init --agent` also installs the `interlint-rules` skill (`skills/interlint-rules/`) in the user's skills folder. It is one skill for the four agents ([docs/rules-skill.md](docs/rules-skill.md)).
 
 Interlint has no rules of its own. Do not add analysis logic: it runs the user's commands and reads their reports.
 
@@ -44,7 +46,7 @@ Rules that follow from it:
 - `domain` and `application` import no npm package and no Node built-in. I/O goes behind a port in `ports.ts`.
 - A driven adapter never imports another driven adapter.
 - New adapters are wired only in `src/main.ts`.
-- `integrations/claude-code/interlint-rules/` is copied into the user's project by `interlint init`. When a check option changes, update its references too.
+- `skills/interlint-rules/` is copied into the user's home, never into the project. Keep it free of anything only one agent has, and update its references when a check option changes.
 - `integrations/opencode/interlint/index.ts` is copied into the user's project by `interlint init`. It imports only Node built-ins and talks to Interlint by running the `interlint` CLI.
 
 ## Code style

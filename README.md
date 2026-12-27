@@ -95,7 +95,7 @@ Requires Node 22 or later and one of these:
    interlint init --agent claude-code   # or: --agent copilot, --agent codex, --agent opencode
    ```
 
-3. Commit the generated `interlint.yaml` (and `.claude/settings.json` with `.claude/skills/interlint-rules/`, `.github/hooks/interlint.json` or `.opencode/`), then start your agent as usual.
+3. Commit the generated `interlint.yaml` (and `.claude/settings.json`, `.github/hooks/interlint.json` or `.opencode/`), then start your agent as usual.
 
 4. To check that it all works, on any machine of the team:
 
@@ -119,7 +119,7 @@ Requires Node 22 or later and one of these:
 
 **No weakened rules.** Before the agent edits a file that defines your rules, such as the ArchUnit test or `checkstyle.xml`, you are asked whether it may. A change you did not approve, even one made from the terminal, blocks the task end. See [Protected files](docs/usage.md#protected-files).
 
-**From written rules to checks.** In Claude Code, on a Maven project, `/interlint-rules` finds the rules of your `AGENTS.md` that no tool checks, writes an ArchUnit test or a script for each one you choose, proves that it works and adds it to `interlint.yaml` once you approve it. See [Turn the rules of `AGENTS.md` into checks](docs/claude-code.md#turn-the-rules-of-agentsmd-into-checks).
+**From written rules to checks.** On a Maven project, the `interlint-rules` skill finds the rules of your `AGENTS.md` that no tool checks, writes an ArchUnit test or a script for each one you choose, proves that it works and adds it to `interlint.yaml` once you approve it. `init` installs it for your agent. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md).
 
 ## Make it fit your team
 
@@ -177,7 +177,8 @@ Known limits:
 ## Documentation
 
 - [Using Interlint](docs/usage.md): `init`, `interlint.yaml`, `check`, `metrics` and exit codes.
-- [Claude Code](docs/claude-code.md): the hooks, their exit codes, the retry limit, subagents and the skill that turns the rules of your `AGENTS.md` into checks.
+- [Turn the rules of AGENTS.md into checks](docs/rules-skill.md): the `interlint-rules` skill, in every agent.
+- [Claude Code](docs/claude-code.md): the hooks, their exit codes, the retry limit and subagents.
 - [GitHub Copilot](docs/copilot.md): the hooks, trusting the folder, and what was tested.
 - [Codex](docs/codex.md): the hooks and trusting them.
 - [OpenCode](docs/opencode.md): the plugin, what it does after edits and at turn end, and subagents.

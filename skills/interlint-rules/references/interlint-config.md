@@ -39,8 +39,21 @@ protected:
 ```
 
 - Each entry is a path or glob relative to `interlint.yaml`. `**` matches any number of directories, `*` any characters within one.
-- Claude asks the user before it edits a protected file. A change made any other way blocks the task end.
+- A change the user did not approve blocks the task end.
 - `interlint.yaml` is always protected: do not list it.
 - Protect the files that define a rule, and those a rule forbids changing. Leave out what a tool rewrites by itself, such as a frozen ArchUnit store.
+
+## Change a protected file
+
+`interlint.yaml` and every file of `protected` need the user's approval. How they give it depends on the client you run in:
+
+| Client | What to do |
+|---|---|
+| Claude Code, GitHub Copilot | Edit the file with your edit tool. The client asks the user, and a change they allow is approved |
+| Codex, OpenCode | No edit counts as approved there. Ask the user to send a message with `interlint: pause`, and wait for it. Make all the changes, run `interlint doctor` and `interlint check`, and ask the user to send `interlint: resume`. What changed in between is then approved |
+
+- Only the user's own message pauses or resumes Interlint. Do not look for another way.
+- While it is paused, Interlint checks nothing by itself. Change only what the user approved.
+- If you do not know which client you run in, ask.
 
 Keep the comments and the order of the file. Change only what the user approved.

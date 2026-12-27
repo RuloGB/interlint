@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import { claudeCodeFiles } from "./adapters/driven/agents/claude-code-files.js"
+import { claudeCodeSettingsFiles } from "./adapters/driven/agents/claude-code-settings.js"
 import { transcriptModel } from "./adapters/driven/agents/claude-code-transcript.js"
 import { codexHookFiles } from "./adapters/driven/agents/codex-hooks.js"
 import { copilotHookFiles } from "./adapters/driven/agents/copilot-hooks.js"
 import { copilotTranscriptModel } from "./adapters/driven/agents/copilot-transcript.js"
 import { openCodePluginFiles } from "./adapters/driven/agents/opencode-plugin-files.js"
+import { claudeCodeSkill, sharedSkill } from "./adapters/driven/agents/user-skill.js"
 import { depcruiseReader } from "./adapters/driven/depcruise/report-reader.js"
 import { eslintOnFiles } from "./adapters/driven/eslint/eslint-scope.js"
 import { eslintReader } from "./adapters/driven/eslint/report-reader.js"
@@ -68,9 +69,16 @@ const checking: CheckProjectDeps = {
 
 const agents = {
   opencode: openCodePluginFiles,
-  "claude-code": claudeCodeFiles,
+  "claude-code": claudeCodeSettingsFiles,
   copilot: copilotHookFiles,
   codex: codexHookFiles,
+}
+
+const skills = {
+  opencode: sharedSkill,
+  "claude-code": claudeCodeSkill,
+  copilot: sharedSkill,
+  codex: sharedSkill,
 }
 
 const DEPS: CliDeps = {
@@ -92,6 +100,7 @@ const DEPS: CliDeps = {
     files: diskProjectFiles,
     config: yamlConfigFile,
     agents,
+    skills,
     hasExecutable: lookupExecutable,
   },
   doctor: {
@@ -105,6 +114,7 @@ const DEPS: CliDeps = {
     findsCommand: (command, cwd) => findsCommand(command, cwd),
     findsNpxTool,
     agents,
+    skills,
     files: diskProjectFiles,
     state: stateLocation,
     protectedFiles: diskProtectedFiles,

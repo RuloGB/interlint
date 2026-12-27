@@ -61,4 +61,16 @@ export interface ConfigFile {
 /** The files that hook an agent up to Interlint. Throws `AgentSetupError` when the project's own files are unusable. */
 export type AgentFiles = (projectDir: string) => PlannedFile[]
 
+/**
+ * The `interlint-rules` skill, in the folder of the user's home where an agent looks for skills. It is not one of the
+ * project's files, so no repository has to version it.
+ */
+export interface UserSkill {
+  /** Where it goes, as the user knows it, such as `~/.agents/skills/interlint-rules`. */
+  label: string
+  dir: string
+  /** Its files, relative to `dir`. */
+  files: PlannedFile[]
+}
+
 export class AgentSetupError extends Error {}

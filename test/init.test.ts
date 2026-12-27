@@ -7,17 +7,23 @@ import { main } from "../src/main.js"
 
 let projectDir: string
 let binDir: string
+/** The user's home, where `init` installs the skill: never the one of whoever runs the tests. */
+let homeDir: string
 
 beforeEach(() => {
   projectDir = mkdtempSync(join(tmpdir(), "interlint-init-"))
   binDir = mkdtempSync(join(tmpdir(), "interlint-bin-"))
+  homeDir = mkdtempSync(join(tmpdir(), "interlint-home-"))
   vi.stubEnv("PATH", binDir)
+  vi.stubEnv("HOME", homeDir)
+  vi.stubEnv("USERPROFILE", homeDir)
 })
 
 afterEach(() => {
   vi.unstubAllEnvs()
   rmSync(projectDir, { recursive: true, force: true })
   rmSync(binDir, { recursive: true, force: true })
+  rmSync(homeDir, { recursive: true, force: true })
 })
 
 function writeFile(path: string, content: string) {
@@ -424,51 +430,6 @@ describe("interlint init --agent claude-code", () => {
     expect(stdout).toContain("Wrote:\n  interlint.yaml\n  .claude/settings.json\n")
   })
 
-  describe("the interlint-rules skill", () => {
-    const SKILL_DIR = join(".claude", "skills", "interlint-rules")
-    const SHIPPED_DIR = join(import.meta.dirname, "..", "integrations", "claude-code", "interlint-rules")
-    const SKILL_FILES = [
-      "SKILL.md",
-      "assets/rule-script.mjs",
-      "references/archunit.md",
-      "references/interlint-config.md",
-      "references/scripts.md",
-    ]
-    const listed = SKILL_FILES.map((file) => `  .claude/skills/interlint-rules/${file}\n`).join("")
-
-    it("is copied into the project, with every file it needs", async () => {
-      const { stdout } = await run("init", "--agent", "claude-code")
-
-      expect(stdout).toContain(`Wrote:\n  interlint.yaml\n  .claude/settings.json\n${listed}`)
-      for (const file of SKILL_FILES) {
-        expect(readFileSync(join(projectDir, SKILL_DIR, file), "utf8")).toBe(readFileSync(join(SHIPPED_DIR, file), "utf8"))
-      }
-    })
-
-    it("replaces a copy of another version and leaves the team's other skills alone", async () => {
-      writeFile(join(SKILL_DIR, "SKILL.md"), "older")
-      writeFile(join(".claude", "skills", "release", "SKILL.md"), "the team's own")
-
-      expect((await run("init", "--agent", "claude-code")).exitCode).toBe(0)
-
-      expect(readFileSync(join(projectDir, SKILL_DIR, "SKILL.md"), "utf8")).toContain("name: interlint-rules")
-      expect(readFileSync(join(projectDir, ".claude", "skills", "release", "SKILL.md"), "utf8")).toBe("the team's own")
-    })
-
-    it("stays as it is when init runs again", async () => {
-      await run("init", "--agent", "claude-code")
-
-      const { stdout } = await run("init", "--agent", "claude-code")
-
-      expect(stdout).toContain(`Unchanged:\n  interlint.yaml\n  .claude/settings.json\n${listed}`)
-    })
-
-    it.each(["opencode", "copilot", "codex"])("is not copied for %s", async (agent) => {
-      expect((await run("init", "--agent", agent)).exitCode).toBe(0)
-      expect(existsSync(join(projectDir, SKILL_DIR))).toBe(false)
-    })
-  })
-
   it("keeps the settings and hooks that are already there", async () => {
     const lint = { matcher: "Write", hooks: [{ type: "command", command: "npm run lint" }] }
     const notify = { hooks: [{ type: "command", command: "notify-send done" }] }
@@ -577,9 +538,8 @@ describe("interlint init --agent claude-code", () => {
     const { exitCode, stdout, stderr } = await run("init", "--agent", "claude-code")
 
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
-    expect(stdout).toContain("Wrote:\n  .claude/settings.json\n")
     expect(stdout).toContain(
-      "Kept:\n  interlint.yaml (differs from what init would write; rerun with --force to replace it)\n",
+      "Wrote:\n  .claude/settings.json\n\nKept:\n  interlint.yaml (differs from what init would write; rerun with --force to replace it)\n",
     )
     expect(readConfig()).toBe("# The team's own config\n")
     expect(JSON.parse(readSettings()).hooks.Stop).toEqual([{ hooks: [STOP] }])
@@ -590,6 +550,65 @@ describe("interlint init --agent claude-code", () => {
 
     expect((await run("init", "--agent", "claude-code")).exitCode).toBe(2)
     expect(existsSync(join(projectDir, ".claude"))).toBe(false)
+  })
+})
+
+describe("the interlint-rules skill init installs", () => {
+  const SHIPPED = join(import.meta.dirname, "..", "skills", "interlint-rules")
+  const FILES = ["SKILL.md", "assets/rule-script.mjs", "references/archunit.md", "references/interlint-config.md", "references/scripts.md"]
+  const CLAUDE = join(".claude", "skills", "interlint-rules")
+  const SHARED = join(".agents", "skills", "interlint-rules")
+  const TITLE = "Skill, for all your projects:\n"
+
+  beforeEach(() => archTest("src/test/java/com/acme/ArchitectureRulesTest.java"))
+
+  it.each([
+    ["claude-code", CLAUDE, SHARED],
+    ["codex", SHARED, CLAUDE],
+    ["copilot", SHARED, CLAUDE],
+    ["opencode", SHARED, CLAUDE],
+  ])("goes to the folder of the user's home that %s reads, and not to the project", async (agent, folder, other) => {
+    const { exitCode, stdout, stderr } = await run("init", "--agent", agent)
+
+    expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+    for (const file of FILES) {
+      expect(readFileSync(join(homeDir, folder, file), "utf8")).toBe(readFileSync(join(SHIPPED, file), "utf8"))
+    }
+    expect(existsSync(join(homeDir, other))).toBe(false)
+    expect(stdout).toContain(`${TITLE}  ~/${folder.replaceAll("\\", "/")} (written)\n`)
+    const inProject = readdirSync(projectDir, { recursive: true, encoding: "utf8" })
+    expect(inProject.filter((path) => path.includes("interlint-rules"))).toEqual([])
+  })
+
+  it("replaces a copy of another version, leaves the user's other skills alone and then stays as it is", async () => {
+    const write = (path: string, content: string) => {
+      mkdirSync(dirname(join(homeDir, path)), { recursive: true })
+      writeFileSync(join(homeDir, path), content)
+    }
+    write(join(CLAUDE, "SKILL.md"), "older")
+    write(join(".claude", "skills", "release", "SKILL.md"), "the user's own")
+
+    expect((await run("init", "--agent", "claude-code")).stdout).toContain("interlint-rules (written)")
+    expect(readFileSync(join(homeDir, CLAUDE, "SKILL.md"), "utf8")).toContain("name: interlint-rules")
+    expect(readFileSync(join(homeDir, ".claude", "skills", "release", "SKILL.md"), "utf8")).toBe("the user's own")
+    expect((await run("init", "--agent", "claude-code")).stdout).toContain("interlint-rules (unchanged)")
+  })
+
+  it("is not installed without an agent", async () => {
+    const { stdout } = await run("init")
+
+    expect(stdout).not.toContain(TITLE)
+    expect(readdirSync(homeDir)).toEqual([])
+  })
+
+  it("does not stop init when the user's folder cannot be written", async () => {
+    writeFileSync(join(homeDir, ".claude"), "a file where the folder should be")
+
+    const { exitCode, stdout } = await run("init", "--agent", "claude-code")
+
+    expect(exitCode).toBe(0)
+    expect(stdout).toMatch(/~\/\.claude\/skills\/interlint-rules could not be written: .+\. The checks work without it\./)
+    expect(existsSync(join(projectDir, ".claude", "settings.json"))).toBe(true)
   })
 })
 

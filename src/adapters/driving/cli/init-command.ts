@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
-import { AGENTS, type Agent, type InitDeps, initProject } from "../../../application/setup/init-project.js"
+import { AGENTS, type Agent, type InitDeps, initProject, type SkillResult } from "../../../application/setup/init-project.js"
 import { AgentSetupError, type MavenProject, type ScannedProject } from "../../../application/setup/ports.js"
 import {
   architectureCheck,
@@ -91,11 +91,23 @@ export function init(args: string[], io: Io, deps: InitDeps): number {
         "Kept:",
         result.kept.map((path) => `${path} (differs from what init would write; rerun with --force to replace it)`),
       ),
+      ...skillLines(result.skill),
       // The config is the one file init writes that is not the agent's: any other written file is Codex's hooks.
       ...(agent === "codex" && result.written.some((path) => path !== deps.config.path) ? ["", CODEX_TRUST_NOTE] : []),
     ].join("\n"),
   )
   return EXIT.passed
+}
+
+/** Where the skill is, apart from the project's files since it is in the user's folder. */
+function skillLines(skill: SkillResult | undefined): string[] {
+  if (skill === undefined) return []
+  const text = {
+    written: `${skill.label} (written)`,
+    unchanged: `${skill.label} (unchanged)`,
+    failed: `${skill.label} could not be written: ${skill.failure}. The checks work without it.`,
+  }[skill.status]
+  return section("Skill, for all your projects:", [text])
 }
 
 /**

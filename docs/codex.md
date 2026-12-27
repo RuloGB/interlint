@@ -34,6 +34,8 @@ Besides `interlint.yaml` (see [Using Interlint](usage.md)), this writes `.codex/
 - `timeout` is in seconds and gives Maven time. When a hook takes longer, Codex goes on without it and does not block.
 - `statusMessage` is what Codex shows while the hook runs, so you know the checks are still running after the agent writes its last message.
 
+`init` also installs the `interlint-rules` skill in your user's folder, outside the project. It [turns the rules of your `AGENTS.md` into checks](rules-skill.md): type `$interlint-rules`.
+
 `interlint` must be on the `PATH` that Codex runs hooks with.
 
 ### Trust the hooks

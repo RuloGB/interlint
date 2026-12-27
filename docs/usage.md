@@ -65,9 +65,10 @@ checks:
 - It lists the files that define your rules under `protected:`: the `@ArchTest` classes, the rule files the build's Checkstyle, PMD and SpotBugs settings name (`configLocation`, `suppressionsLocation`, `ruleset`, `excludeFilterFile`, `includeFilterFile`) when the project holds them (a path may start with `${project.basedir}`, `${maven.multiModuleProjectDirectory}` or `${session.executionRootDirectory}`; one with any other property is left out), and the ESLint and dependency-cruiser configuration. `pom.xml` and `package.json` stay out. See [Protected files](#protected-files).
 - With no `@ArchTest` classes, no Checkstyle or PMD plugin, no SpotBugs or JaCoCo `check` goal and no npm project with ESLint or dependency-cruiser it says so, writes nothing and exits with 2.
 - `--agent opencode` also copies the OpenCode plugin. See [OpenCode](opencode.md).
-- `--agent claude-code` also adds Interlint's hooks to `.claude/settings.json` and copies the [`interlint-rules` skill](claude-code.md#turn-the-rules-of-agentsmd-into-checks) to `.claude/skills/interlint-rules/`. See [Claude Code](claude-code.md).
+- `--agent claude-code` also adds Interlint's hooks to `.claude/settings.json`. See [Claude Code](claude-code.md).
 - `--agent copilot` also writes Interlint's hooks to `.github/hooks/interlint.json`. See [GitHub Copilot](copilot.md).
 - `--agent codex` also adds Interlint's hooks to `.codex/hooks.json`, and reminds you to trust them in Codex. See [Codex](codex.md).
+- With `--agent`, it also installs the [`interlint-rules` skill](rules-skill.md) in your user's skills folder: `~/.claude/skills/` for Claude Code and `~/.agents/skills/` for the others. It is the only thing `init` writes outside the project.
 - At the end it prints what it detected and which files it wrote, left unchanged or kept. `--cwd <dir>` runs it on another directory.
 
 The generated file is yours: edit it to change `when` or the command.
@@ -155,7 +156,7 @@ It only reads: it writes no file and runs no check. It looks at:
 | Environment | Node is 22 or later, the version of Interlint, and, when an agent is set up, that `interlint` is on the `PATH`, since the agent's hooks run it |
 | Configuration | `interlint.yaml` exists, is valid, and the `dir` of each check exists |
 | Tools | The program each check runs is found from its directory, as the check would run it: `./mvnw` or `mvn` (or `mvnd`, which runs every Maven check when it is on the `PATH`), and for `npx`, its package or executable installed in a `node_modules`, from the check's directory up. An `interlint.yaml` that is there but cannot be read is an error of its own, so `doctor` never suggests replacing it with `init`. Without `mvnd`, the Maven edit checks run at task end: a warning |
-| Agents | The files of each agent set up in the project are what `interlint init` writes with this version: `.claude/settings.json` and `.claude/skills/interlint-rules/`, `.opencode/plugins/interlint/`, `.github/hooks/interlint.json` and `.codex/hooks.json`. A file with no Interlint hooks is a warning; Interlint's files missing or from another version are an error, and so is having no agent set up |
+| Agents | The files of each agent set up in the project are what `interlint init` writes with this version: `.claude/settings.json`, `.opencode/plugins/interlint/`, `.github/hooks/interlint.json` and `.codex/hooks.json`. A file with no Interlint hooks is a warning; Interlint's files missing or from another version are an error, and so is having no agent set up. The [`interlint-rules` skill](rules-skill.md) missing from your user's folder, or from another version, is a warning |
 | State | Interlint can write its state and metrics directory |
 | Protected files | Each pattern of `protected:` matches a file. One that matches none is a warning |
 
@@ -179,6 +180,7 @@ Tools
 Agents
   ✗ Claude Code: .claude/settings.json is missing or from another version of Interlint
     → run `interlint init --agent claude-code`
+  ✓ skill ~/.claude/skills/interlint-rules is up to date
 State
   ✓ /home/me/.local/state/interlint can be written, for the state and the metrics
 Protected files
@@ -375,7 +377,7 @@ A failure shows the check, the exit code and the last lines of the command's out
 
 - The agent gets the last 60 lines of the output, enough for two or three failing tests of Vitest or Jest, or Maven's test results. When the output is longer, its first line says how many earlier lines were cut, such as `… 40 earlier lines cut`.
 - A command that does not exist or cannot start, such as a typo in `run`, does not count as a failure of the check. It says `the command did not run: it was not found or could not start`, with the last lines of its output, and still blocks. A command that starts but cannot find a tool it runs, such as `npm test` without its test runner installed, fails the check as usual, with that error in its output.
-- `init` never writes this check: Interlint does not know your commands. Add it to `interlint.yaml` yourself or, in Claude Code, let the [`interlint-rules` skill](claude-code.md#turn-the-rules-of-agentsmd-into-checks) write one for a rule of your `AGENTS.md`.
+- `init` never writes this check: Interlint does not know your commands. Add it to `interlint.yaml` yourself, or let the [`interlint-rules` skill](rules-skill.md) write one for a rule of your `AGENTS.md`.
 - It works with `when`, `every`, `lines` and `dir`, like any check. At edit, any changed file inside its project counts as one of its sources, since Interlint cannot tell what the command checks. Name them with [`triggers`](#choosing-which-edits-run-a-command) to run it only after edits of some files.
 - A slow command, such as a whole test suite, belongs in `when: task-end`. In `when: edit` it runs after each edit; give it [`every` or `lines`](#every-n-files-or-lines) if it must run there.
 - At task end with `--changed`, it runs only when its project changed since its checks last passed, like every check. It has no report, so it never passes on [the reports of the agent's own build](#reports-from-the-agents-own-build).

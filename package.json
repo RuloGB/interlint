@@ -28,7 +28,8 @@
   "files": [
     "dist",
     "docs",
-    "integrations"
+    "integrations",
+    "skills"
   ],
   "engines": {
     "node": ">=22"

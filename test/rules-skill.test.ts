@@ -5,8 +5,9 @@ import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { parse } from "yaml"
 import { loadConfig } from "../src/adapters/driven/yaml-config/config.js"
+import { AGENTS } from "../src/application/setup/init-project.js"
 
-const SKILL_DIR = join(import.meta.dirname, "..", "integrations", "claude-code", "interlint-rules")
+const SKILL_DIR = join(import.meta.dirname, "..", "skills", "interlint-rules")
 
 let projectDir: string
 
@@ -26,11 +27,19 @@ function writeFile(path: string, content: string) {
 describe("the interlint-rules skill", () => {
   const skill = readFileSync(join(SKILL_DIR, "SKILL.md"), "utf8").replaceAll("\r\n", "\n")
 
-  it("has the name of its directory and a description Claude Code can read", () => {
+  it("has the name of its directory and a description every client can read", () => {
     const frontmatter = parse(/^---\n([\s\S]+?)\n---\n/.exec(skill)![1]!)
 
     expect(frontmatter.name).toBe("interlint-rules")
+    // VS Code takes no more than 1024, and the start is what an agent sees in a long list of skills.
     expect(frontmatter.description.length).toBeLessThanOrEqual(250)
+  })
+
+  it("says how to change a protected file in every client Interlint supports", () => {
+    const config = readFileSync(join(SKILL_DIR, "references", "interlint-config.md"), "utf8")
+
+    for (const client of ["Claude Code", "GitHub Copilot", "Codex", "OpenCode"]) expect(config).toContain(client)
+    for (const agent of AGENTS) expect(skill).toContain(`\`${agent}\``)
   })
 
   it("links only to files it ships", () => {
@@ -38,7 +47,12 @@ describe("the interlint-rules skill", () => {
     for (const file of markdown) {
       const text = readFileSync(join(SKILL_DIR, file), "utf8")
       for (const [, target] of text.matchAll(/\]\(([^)]+)\)/g)) {
-        expect(existsSync(join(SKILL_DIR, dirname(file), target!)), `${file} links to ${target}`).toBe(true)
+        const [path, anchor] = target!.split("#")
+        const linked = join(SKILL_DIR, dirname(file), path!)
+        expect(existsSync(linked), `${file} links to ${target}`).toBe(true)
+        if (anchor === undefined) continue
+        const headings = [...readFileSync(linked, "utf8").matchAll(/^#+ (.+?)\r?$/gm)].map(([, title]) => title!.toLowerCase().replaceAll(" ", "-"))
+        expect(headings, `${file} links to ${target}`).toContain(anchor)
       }
     }
   })

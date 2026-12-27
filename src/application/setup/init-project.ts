@@ -13,6 +13,7 @@ import type {
   ProjectFiles,
   ProjectScanner,
   ScannedProject,
+  UserSkill,
 } from "./ports.js"
 
 export const AGENTS = ["opencode", "claude-code", "copilot", "codex"] as const
@@ -24,6 +25,7 @@ export interface InitDeps {
   files: ProjectFiles
   config: ConfigFile
   agents: Record<Agent, AgentFiles>
+  skills: Record<Agent, () => UserSkill>
   hasExecutable: ExecutableLookup
 }
 
@@ -31,6 +33,13 @@ export interface InitRequest {
   agent?: Agent
   /** Replaces a different config file. */
   force: boolean
+}
+
+/** What became of the `interlint-rules` skill. `failure` says why it could not be written. */
+export interface SkillResult {
+  label: string
+  status: "written" | "unchanged" | "failed"
+  failure?: string
 }
 
 export type InitResult =
@@ -46,6 +55,8 @@ export type InitResult =
       unchanged: string[]
       /** The user's different config, left as it is while the agent's files were updated. */
       kept: string[]
+      /** Absent without an agent. */
+      skill?: SkillResult
       daemonOnPath: boolean
     }
 
@@ -84,7 +95,19 @@ export function initProject(projectDir: string, { agent, force }: InitRequest, d
     written: files.filter((_, index) => states[index] !== "unchanged").map((file) => file.path),
     unchanged: files.filter((_, index) => states[index] === "unchanged").map((file) => file.path),
     kept,
+    ...(agent === undefined ? {} : { skill: installSkill(deps.skills[agent](), deps.files) }),
     daemonOnPath: deps.hasExecutable(MAVEN_DAEMON),
+  }
+}
+
+/** Copies the skill to the user's folder. The checks work without it, so a folder that cannot be written stops nothing. */
+function installSkill({ label, dir, files }: UserSkill, disk: ProjectFiles): SkillResult {
+  try {
+    const outdated = files.filter((file) => disk.stateOf(dir, file) !== "unchanged")
+    for (const file of outdated) disk.write(dir, file)
+    return { label, status: outdated.length === 0 ? "unchanged" : "written" }
+  } catch (error) {
+    return { label, status: "failed", failure: (error as Error).message }
   }
 }
 

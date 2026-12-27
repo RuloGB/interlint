@@ -1,6 +1,6 @@
 # Claude Code
 
-Interlint works with Claude Code through hooks in the project's settings, and brings a skill that [turns the rules of your `AGENTS.md` into checks](#turn-the-rules-of-agentsmd-into-checks).
+Interlint works with Claude Code through six hooks in the project's settings.
 
 ## Set it up
 
@@ -60,7 +60,7 @@ Besides `interlint.yaml` (see [Using Interlint](usage.md)), this adds seven hook
 - If you edited `interlint.yaml`, `init --agent claude-code` keeps it and still writes the hooks. Only `--force` replaces it.
 - If the file is not valid JSON, `init` writes nothing.
 
-It also copies the `interlint-rules` skill to `.claude/skills/interlint-rules/`. Commit it too. It is Interlint's own: do not edit it, since `init` replaces a copy that differs. After you update Interlint, run `init --agent claude-code` again so the skill matches the installed version. `interlint doctor` tells you when it is missing or outdated.
+`init` also installs the `interlint-rules` skill in your user's folder, outside the project. It [turns the rules of your `AGENTS.md` into checks](rules-skill.md): type `/interlint-rules`.
 
 `interlint` must be on the `PATH` that Claude Code runs hooks with.
 
@@ -85,26 +85,6 @@ A subagent running in the background may still be fixing its failures when the m
 The count of blocks, per session and per subagent, and the files each subagent changed are kept in your user's state directory; the files of a subagent that never stopped are forgotten after a week: `%LOCALAPPDATA%\interlint` on Windows, `$XDG_STATE_HOME/interlint` or `~/.local/state/interlint` elsewhere. A relative `LOCALAPPDATA` or `XDG_STATE_HOME` is ignored.
 
 Each check the hooks run is kept in your [metrics](usage.md#metrics) with `agent: "claude-code"`, the session, and the model of Claude's last answer, read from the end of the session's transcript. In a subagent, it is the subagent's own model, from its transcript, with `subagent: true` and its type, such as `Explore`. When the transcript cannot be read, as when Claude Code changes its format, the model is left out and the checks run the same.
-
-## Turn the rules of `AGENTS.md` into checks
-
-A rule that is only written in `AGENTS.md` is a request: the agent may forget it. The `interlint-rules` skill finds the rules no tool checks and writes the checks with you. In Claude Code, type:
-
-```text
-/interlint-rules
-```
-
-1. **It shows a table with every rule:** the ones a tool already checks, the ones that can be checked and the ones that stay as text, with the reason. It also names the tools you are missing and the rules they would cover.
-2. **You choose which rules to turn into checks.** It writes an ArchUnit test for what shows in the compiled code, such as "never call `LocalDateTime.now()` without a `Clock`", and a script for what only shows in the files, such as the names of your SQL migrations. The scripts go to `scripts/interlint/`, one per rule.
-3. **It proves each check:** it must report a bad example and accept a good one, both temporary. It also counts how many times your project already breaks the rule.
-4. **You approve each check** and when it runs: after edits or at task end. Nothing is turned on before that.
-5. **It adds the approved checks** to `interlint.yaml` and their files to [`protected:`](usage.md#protected-files), and runs `interlint doctor` and `interlint check`. Claude Code asks you before it changes `interlint.yaml`.
-
-- **Violations you already have.** You can accept them for now, so only new ones block the agent. An ArchUnit rule is frozen with `FreezingArchRule`. A script gets a list beside it, such as `scripts/interlint/migration-names.known.txt`: when you fix one of its violations, delete its line.
-- **The ArchUnit store is not protected.** ArchUnit removes the violations that get fixed from its store, `archunit_store/` by default. In `protected:`, that change would block the task. So Interlint does not warn when an agent adds violations to the store: look at its changes in review.
-- The skill uses Claude, which can misread a rule: read each check before you approve it. Once approved, a check runs without AI.
-- It covers Maven projects. It recommends Checkstyle, PMD or SpotBugs when they fit a rule better, but does not write their rules yet. In a project without Maven it gives only the table.
-- It never edits `AGENTS.md` and does not fix the violations it finds.
 
 ## `interlint hook claude-code`
 

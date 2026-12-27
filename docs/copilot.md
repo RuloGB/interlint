@@ -50,6 +50,8 @@ Besides `interlint.yaml` (see [Using Interlint](usage.md)), this writes `.github
 - If you edited `interlint.yaml`, `init --agent copilot` keeps it and still writes the hooks. Only `--force` replaces it.
 - `timeoutSec` gives Maven time. When a hook takes longer, Copilot goes on without it and does not block.
 
+`init` also installs the `interlint-rules` skill in your user's folder, outside the project. It [turns the rules of your `AGENTS.md` into checks](rules-skill.md): type `/interlint-rules`.
+
 `interlint` must be on the `PATH` that Copilot runs hooks with.
 
 ### Trust the folder

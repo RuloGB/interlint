@@ -20,7 +20,7 @@ function packedFiles(): string[] {
 describe("the npm package", () => {
   const files = packedFiles()
 
-  it("ships the CLI, the OpenCode plugin, the Claude Code skill, the docs and the license", () => {
+  it("ships the CLI, the OpenCode plugin, the skill, the docs and the license", () => {
     expect(files).toEqual(
       expect.arrayContaining([
         "LICENSE",
@@ -29,19 +29,20 @@ describe("the npm package", () => {
         "docs/claude-code.md",
         "docs/opencode.md",
         "docs/usage.md",
-        "integrations/claude-code/interlint-rules/SKILL.md",
-        "integrations/claude-code/interlint-rules/assets/rule-script.mjs",
-        "integrations/claude-code/interlint-rules/references/archunit.md",
-        "integrations/claude-code/interlint-rules/references/interlint-config.md",
-        "integrations/claude-code/interlint-rules/references/scripts.md",
+        "docs/rules-skill.md",
         "integrations/opencode/interlint/index.ts",
         "package.json",
+        "skills/interlint-rules/SKILL.md",
+        "skills/interlint-rules/assets/rule-script.mjs",
+        "skills/interlint-rules/references/archunit.md",
+        "skills/interlint-rules/references/interlint-config.md",
+        "skills/interlint-rules/references/scripts.md",
       ]),
     )
   })
 
   it("ships no tests, fixtures or internal files", () => {
-    const allowed = /^(LICENSE|README\.md|package\.json|dist\/.+\.js|docs\/[\w-]+\.md|integrations\/opencode\/interlint\/[^/]+|integrations\/claude-code\/interlint-rules\/(SKILL\.md|(assets|references)\/[^/]+))$/
+    const allowed = /^(LICENSE|README\.md|package\.json|dist\/.+\.js|docs\/[\w-]+\.md|integrations\/opencode\/interlint\/[^/]+|skills\/interlint-rules\/(SKILL\.md|(assets|references)\/[^/]+))$/
     expect(files.filter((path) => !allowed.test(path))).toEqual([])
   })
 

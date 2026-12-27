@@ -18,7 +18,7 @@ Load it when the user wants the rules written in `AGENTS.md` checked by Interlin
 - Answer in the user's language. Write code, rule names and comments in the project's.
 - Activate nothing on your own: the user chooses the rules (step 3) and approves each finished check (step 6).
 - Never edit `AGENTS.md`, weaken an existing rule or fix the project's violations.
-- Change `interlint.yaml` and protected files with the edit tool, never from the shell: only then can the user approve the change.
+- Change `interlint.yaml` and protected files as [references/interlint-config.md](references/interlint-config.md#change-a-protected-file) says for your client. Never change them from the shell.
 - Never add a frozen ArchUnit store, such as `archunit_store/`, to `protected`: ArchUnit rewrites it when a violation is fixed, and that would block the task.
 - Never say a check works without having seen it report a bad example and accept a good one. Violations the project already has do not replace either.
 - Add a dependency or plugin only after the user agrees.
@@ -35,7 +35,7 @@ Load it when the user wants the rules written in `AGENTS.md` checked by Interlin
 | Fits Checkstyle, PMD or SpotBugs better | Recommend it; this version does not write it |
 | Leaves no trace in the files, or is a matter of judgement | Leave it as text and say why |
 
-No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`: ask the user to run `interlint init --agent claude-code` first.
+No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`: ask the user to run `interlint init --agent <client>` first, with `claude-code`, `codex`, `copilot` or `opencode`.
 
 ## Execution Steps
 
@@ -46,7 +46,7 @@ No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`:
 5. Prove each one: count the violations the project already has. Add two temporary files, one that breaks the rule and one that does the same thing correctly. The check must name the first and not the second. Delete both.
 6. Read [references/interlint-config.md](references/interlint-config.md). For each check show the proof, the existing violations and when it would run, with the reason. Ask for approval, and wait. If there are violations, ask whether to accept them for now or to leave the check out until they are fixed.
 7. Add the approved checks to `interlint.yaml` and their files to `protected`. Delete the files of the rejected ones.
-8. Run `interlint doctor`, which runs no check, and then `interlint check`. Fix what your changes broke.
+8. Run `interlint doctor`, which runs no check, and then `interlint check`. Fix what your changes broke. If the user paused Interlint for step 7, ask them to resume it.
 
 ## Output Contract
 
