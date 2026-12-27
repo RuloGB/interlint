@@ -1058,6 +1058,25 @@ describe("a team command at edit", () => {
     expect(given).toEqual([["A.java", "B.java"]])
   })
 
+  it("counts only the lines written in the files that match its triggers for lines", async () => {
+    const { deps, given } = withGivenFiles()
+    const check: Check = { ...command, triggers: ["**/*.java"], lines: 10 }
+
+    await runEditChecks("/repo", config(check), ["A.java", "README.md"], deps, new Map([["A.java", 6], ["README.md", 50]]))
+    expect(given).toEqual([])
+
+    await runEditChecks("/repo", config(check), ["B.java"], deps, new Map([["B.java", 4]]))
+    expect(given).toEqual([["A.java", "B.java"]])
+  })
+
+  it("matches its triggers whatever the case", async () => {
+    const { deps, given } = withGivenFiles()
+
+    await runEditChecks("/repo", config({ ...command, triggers: ["docs/*.MD"] }), ["Docs/readme.md"], deps)
+
+    expect(given).toEqual([["Docs/readme.md"]])
+  })
+
   it("gets the edited files, and none at task end, where triggers do not count", async () => {
     const { deps, given } = withGivenFiles()
     const check: Check = { ...command, triggers: ["*.md"] }
