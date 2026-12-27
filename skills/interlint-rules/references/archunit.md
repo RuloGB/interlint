@@ -9,11 +9,34 @@
 
 ## Prove it
 
-1. Run the class alone with the project's Maven, as `./mvnw -q test -Dtest=AgentsMdRulesTest`. On Windows use `mvnw.cmd` from PowerShell. Reuse the `-D...skip` and module options of the `architecture` check.
+1. Run the class alone with the project's Maven, as `./mvnw -q test -Dtest=AgentsMdRulesTest`. On Windows use `mvnw.cmd` from PowerShell, with each `-D` option in quotes: `'-Dtest=ArchitectureRulesTest,AgentsMdRulesTest' '-Dpmd.skip'`. PowerShell splits them at the dot or the comma without quotes. In `interlint.yaml` they need none. Reuse the `-D...skip` and module options of the `architecture` check.
 2. Count the violations the rule reports. They are the ones the project already has.
-3. Add two temporary production classes: one breaks the rule, the other does the same thing correctly, such as `LocalDateTime.now(clock)` for a rule against `LocalDateTime.now()`. Do not change an existing class for this.
-4. Run again. The rule must report the first class and not the second, besides the ones of step 2. Delete both.
+3. Add temporary production classes. Do not change an existing class for this.
+   - **Bad:** one for each way of breaking the rule, such as each overload of a forbidden method.
+   - **Good:** the correct code closest to the bad one, such as `LocalDateTime.now(clock)` for a rule against `LocalDateTime.now()`. See "Avoid false alarms".
+4. Run again. The rule must report every bad class and no good one, besides the ones of step 2. Delete them all.
 5. A rule that matches no class fails with `failed to check any classes`: correct the package. Do not hide it with `allowEmptyShould`.
+
+## Avoid false alarms
+
+Match what the rule forbids, not everything that mentions it:
+
+- **A dependency is more than a use.** `dependOnClassesThat` and `getDirectDependenciesFromSelf` also see what a class catches, declares or receives. For a rule about what a class creates or throws, match the constructor call.
+- **The compiler adds code nobody wrote.** A `switch` over an enum or a sealed type can create a `MatchException`; records, lambdas and enums get methods of their own. Leave it out of the rule.
+
+A rule such as "the domain throws only its own exceptions", which accepts a caught `NumberFormatException` and a `switch` over an enum:
+
+```java
+@ArchTest
+static final ArchRule DOMAIN_THROWS_ITS_OWN_EXCEPTIONS = noClasses()
+    .that().resideInAPackage("..domain..")
+    .should().callConstructorWhere(target(owner(assignableTo(Throwable.class)
+        .and(not(resideInAPackage("..domain.exception..")))
+        .and(not(assignableTo("java.lang.MatchException"))))))
+    .because("callers handle only the domain's exceptions: throw one of them");
+```
+
+The static imports: `DescribedPredicate.not`, `JavaCall.Predicates.target`, `HasOwner.Predicates.With.owner`, and `assignableTo` and `resideInAPackage` of `JavaClass.Predicates`.
 
 ## Violations the project already has
 

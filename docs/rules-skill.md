@@ -25,7 +25,7 @@ You can also ask for it in your own words, such as "use interlint-rules to check
 
 1. **It shows a table with every rule:** the ones a tool already checks, the ones that can be checked and the ones that stay as text, with the reason. It also names the tools you are missing and the rules they would cover.
 2. **You choose which rules to turn into checks.** It writes an ArchUnit test for what shows in the compiled code, such as "never call `LocalDateTime.now()` without a `Clock`", and a script for what only shows in the files, such as the names of your SQL migrations. The scripts go to `scripts/interlint/`, one per rule.
-3. **It proves each check:** it must report a bad example and accept a good one, both temporary. It also counts how many times your project already breaks the rule.
+3. **It proves each check:** it must report the bad examples and accept the good ones, all temporary. The good ones are the correct code closest to the bad, so the check does not block your agent for nothing. It also counts how many times your project already breaks the rule.
 4. **You approve each check** and when it runs: after edits or at task end. Nothing is turned on before that.
 5. **It adds the approved checks** to `interlint.yaml` and their files to [`protected:`](usage.md#protected-files), and runs `interlint doctor` and `interlint check`.
 

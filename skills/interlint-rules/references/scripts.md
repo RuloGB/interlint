@@ -22,8 +22,10 @@ Run it from the directory of `interlint.yaml`, or from the check's `dir`:
 
 1. `node scripts/interlint/<rule>.mjs --list` prints every violation the project has, one per line. That is the count.
 2. Read a few of them. One that does not break the rule is a false alarm, and would block the agent for no reason: correct the script.
-3. Add two temporary files: one breaks the rule, the other does the same thing correctly.
-4. Run the script without `--list`. It must fail and name the first file and not the second. Delete both.
+3. Add temporary files:
+   - **Bad:** one for each way of writing the violation. For `@SuppressWarnings("PMD.X")`, also `@SuppressWarnings({"unchecked", "PMD.X"})` and `@SuppressWarnings(value = "PMD.X")`.
+   - **Good:** the correct text closest to it, such as another `@SuppressWarnings`, or the same words inside a string.
+4. Run the script without `--list`. It must fail, name every bad case and no good one. Correct it until it does, then delete the files.
 5. Run it once more. It must exit with 0 when the project has no violations, or once its list of known ones is written.
 
 ## Violations the project already has
