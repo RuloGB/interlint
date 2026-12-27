@@ -1,0 +1,59 @@
+---
+name: interlint-rules
+description: "Trigger: interlint-rules, enforce AGENTS.md rules, turn written rules into checks. Finds the rules no tool checks, writes ArchUnit tests or scripts for them and adds them to interlint.yaml."
+license: MIT
+metadata:
+  author: "RuloGB"
+  version: "1.0"
+---
+
+# interlint-rules
+
+## Activation Contract
+
+Load it when the user wants the rules written in `AGENTS.md` checked by Interlint, or asks which ones nobody checks. This version covers Maven projects, with ArchUnit tests and scripts.
+
+## Hard Rules
+
+- Answer in the user's language. Write code, rule names and comments in the project's.
+- Activate nothing on your own: the user chooses the rules (step 3) and approves each finished check (step 6).
+- Never edit `AGENTS.md`, weaken an existing rule or fix the project's violations.
+- Change `interlint.yaml` and protected files with the edit tool, never from the shell: only then can the user approve the change.
+- Never add a frozen ArchUnit store, such as `archunit_store/`, to `protected`: ArchUnit rewrites it when a violation is fixed, and that would block the task.
+- Never say a check works without having seen it report a bad example and accept a good one. Violations the project already has do not replace either.
+- Add a dependency or plugin only after the user agrees.
+
+## Decision Gates
+
+| The rule | What to do |
+|---|---|
+| An existing check already covers it | Name that check; write nothing |
+| Shows in the compiled code: dependencies, calls, annotations, names | ArchUnit: [references/archunit.md](references/archunit.md) |
+| Shows in files ArchUnit cannot see: comments, SQL, names, two files that must agree | Script: [references/scripts.md](references/scripts.md) |
+| Asks for a command before finishing, such as the tests | That command as a check, with no script |
+| Forbids changing some files | Add them to `protected` |
+| Fits Checkstyle, PMD or SpotBugs better | Recommend it; this version does not write it |
+| Leaves no trace in the files, or is a matter of judgement | Leave it as text and say why |
+
+No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`: ask the user to run `interlint init --agent claude-code` first.
+
+## Execution Steps
+
+1. Read `AGENTS.md`, the nested ones and the files they send to. Read `interlint.yaml`, the build, the `@ArchTest` classes and the linters' rule files.
+2. Show one table with every rule: the rule, its state (checked, can be checked, stays as text) and the check or the reason. Name each missing tool and the rules it would cover.
+3. Ask which rules to turn into checks, and wait.
+4. Write each chosen check, following its reference. Leave `interlint.yaml` as it is.
+5. Prove each one: count the violations the project already has. Add two temporary files, one that breaks the rule and one that does the same thing correctly. The check must name the first and not the second. Delete both.
+6. Read [references/interlint-config.md](references/interlint-config.md). For each check show the proof, the existing violations and when it would run, with the reason. Ask for approval, and wait. If there are violations, ask whether to accept them for now or to leave the check out until they are fixed.
+7. Add the approved checks to `interlint.yaml` and their files to `protected`. Delete the files of the rejected ones.
+8. Run `interlint doctor`, which runs no check, and then `interlint check`. Fix what your changes broke.
+
+## Output Contract
+
+End with: the checks added, with when each runs; the violations accepted; the rules left as text, with the reason; the tools recommended; and the result of `interlint doctor` and `interlint check`. Remind the user to commit the new files.
+
+## References
+
+- [references/archunit.md](references/archunit.md): where the test goes, how to prove it, freezing.
+- [references/scripts.md](references/scripts.md): the script's contract. Start from [assets/rule-script.mjs](assets/rule-script.mjs).
+- [references/interlint-config.md](references/interlint-config.md): when a check runs and what to protect.

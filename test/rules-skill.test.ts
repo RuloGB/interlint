@@ -1,0 +1,142 @@
+import { spawnSync } from "node:child_process"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { parse } from "yaml"
+import { loadConfig } from "../src/adapters/driven/yaml-config/config.js"
+
+const SKILL_DIR = join(import.meta.dirname, "..", "integrations", "claude-code", "interlint-rules")
+
+let projectDir: string
+
+beforeEach(() => {
+  projectDir = mkdtempSync(join(tmpdir(), "interlint-rules-"))
+})
+
+afterEach(() => {
+  rmSync(projectDir, { recursive: true, force: true })
+})
+
+function writeFile(path: string, content: string) {
+  mkdirSync(dirname(join(projectDir, path)), { recursive: true })
+  writeFileSync(join(projectDir, path), content)
+}
+
+describe("the interlint-rules skill", () => {
+  const skill = readFileSync(join(SKILL_DIR, "SKILL.md"), "utf8").replaceAll("\r\n", "\n")
+
+  it("has the name of its directory and a description Claude Code can read", () => {
+    const frontmatter = parse(/^---\n([\s\S]+?)\n---\n/.exec(skill)![1]!)
+
+    expect(frontmatter.name).toBe("interlint-rules")
+    expect(frontmatter.description.length).toBeLessThanOrEqual(250)
+  })
+
+  it("links only to files it ships", () => {
+    const markdown = ["SKILL.md", ...readdirSync(join(SKILL_DIR, "references")).map((name) => `references/${name}`)]
+    for (const file of markdown) {
+      const text = readFileSync(join(SKILL_DIR, file), "utf8")
+      for (const [, target] of text.matchAll(/\]\(([^)]+)\)/g)) {
+        expect(existsSync(join(SKILL_DIR, dirname(file), target!)), `${file} links to ${target}`).toBe(true)
+      }
+    }
+  })
+
+  it("shows checks this version of Interlint accepts", () => {
+    const blocks = ["archunit", "interlint-config", "scripts"].flatMap((name) =>
+      [...readFileSync(join(SKILL_DIR, "references", `${name}.md`), "utf8").replaceAll("\r\n", "\n").matchAll(/```yaml\n([\s\S]+?)```/g)].map(
+        ([, block]) => block!,
+      ),
+    )
+    const checks = blocks.filter((block) => !block.startsWith("protected:")).map((block) => (block.startsWith("checks:") ? block : `checks:\n${block}`))
+    const protectedLists = blocks.filter((block) => block.startsWith("protected:"))
+    expect(checks.length).toBe(3)
+    expect(protectedLists.length).toBe(1)
+
+    for (const block of [...checks, `${checks[0]}${protectedLists[0]}`]) {
+      writeFile("interlint.yaml", block)
+      expect(() => loadConfig(projectDir)).not.toThrow()
+    }
+  })
+})
+
+describe("the script template of the interlint-rules skill", () => {
+  const SCRIPT = "scripts/interlint/todo-has-ticket.mjs"
+
+  beforeEach(() => {
+    mkdirSync(join(projectDir, dirname(SCRIPT)), { recursive: true })
+    copyFileSync(join(SKILL_DIR, "assets", "rule-script.mjs"), join(projectDir, SCRIPT))
+    writeFile("src/main/java/shop/Order.java", "class Order {\n  // TODO SHOP-12 totals\n}\n")
+  })
+
+  /** Runs the script as Interlint does: from the project, with the edited files only after an edit. */
+  function run({ args = [], edited }: { args?: string[]; edited?: string[] } = {}) {
+    const { INTERLINT_FILES: _, ...env } = process.env
+    const { status, stdout, stderr } = spawnSync(process.execPath, [SCRIPT, ...args], {
+      cwd: projectDir,
+      encoding: "utf8",
+      env: edited === undefined ? env : { ...env, INTERLINT_FILES: edited.join("\n") },
+    })
+    return { status, stdout, stderr }
+  }
+
+  it("passes with nothing to say when the rule holds", () => {
+    expect(run()).toEqual({ status: 0, stdout: "", stderr: "" })
+  })
+
+  it("fails with the file, the line and, at the end, the rule and its fix", () => {
+    writeFile("src/main/java/shop/Cart.java", "class Cart {\r\n  // TODO empty it\r\n}\r\n")
+
+    const { status, stderr } = run()
+
+    expect(status).toBe(1)
+    expect(stderr).toBe(
+      [
+        "src/main/java/shop/Cart.java:2  // TODO empty it",
+        "",
+        "1 violation of the rule: Every TODO names its ticket, as in `TODO SHOP-123`.",
+        "Add the ticket to the TODO, or do what it says and delete it.",
+        "",
+      ].join("\n"),
+    )
+  })
+
+  it("checks only the edited files after an edit, and the whole project without them", () => {
+    writeFile("src/main/java/shop/Cart.java", "// TODO empty it\n")
+
+    expect(run({ edited: ["src/main/java/shop/Order.java"] }).status).toBe(0)
+    expect(run({ edited: ["src/main/java/shop/Order.java", "src/main/java/shop/Cart.java"] }).status).toBe(1)
+    expect(run().status).toBe(1)
+  })
+
+  it("leaves out edited files that were deleted or that the rule does not cover", () => {
+    writeFile("src/main/resources/notes.txt", "TODO translate\n")
+    writeFile("other/Cart.java", "// TODO empty it\n")
+
+    expect(run({ edited: ["src/main/java/shop/Gone.java", "src/main/resources/notes.txt", "other/Cart.java"] }).status).toBe(0)
+  })
+
+  it("lists every violation without line numbers, and then fails only on new ones", () => {
+    writeFile("src/main/java/shop/Cart.java", "// TODO empty it\n// TODO empty it\n")
+    const { status, stdout } = run({ args: ["--list"] })
+    expect(status).toBe(0)
+    expect(stdout).toBe("src/main/java/shop/Cart.java: // TODO empty it\n".repeat(2))
+
+    writeFile("scripts/interlint/todo-has-ticket.known.txt", stdout)
+    expect(run().status).toBe(0)
+
+    // Moved code is not a new violation; one more like the accepted ones is.
+    writeFile("src/main/java/shop/Cart.java", "class Cart {}\n// TODO empty it\n// TODO empty it\n")
+    expect(run().status).toBe(0)
+    writeFile("src/main/java/shop/Cart.java", "// TODO empty it\n".repeat(3))
+    expect(run()).toMatchObject({ status: 1, stderr: expect.stringContaining("1 violation of the rule") })
+  })
+
+  it("never writes its list of known violations", () => {
+    writeFile("src/main/java/shop/Cart.java", "// TODO empty it\n")
+    run()
+    run({ args: ["--list"] })
+    expect(readdirSync(join(projectDir, "scripts", "interlint"))).toEqual(["todo-has-ticket.mjs"])
+  })
+})
