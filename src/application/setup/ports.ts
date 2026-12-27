@@ -69,8 +69,8 @@ export interface UserSkill {
   /** Where it goes, as the user knows it, such as `~/.agents/skills/interlint-rules`. */
   label: string
   dir: string
-  /** Its files, relative to `dir`. */
-  files: PlannedFile[]
+  /** Its files, relative to `dir`. Reads them from the package, so it throws when the install is broken. */
+  files: () => PlannedFile[]
 }
 
 export class AgentSetupError extends Error {}

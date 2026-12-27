@@ -102,11 +102,10 @@ export function init(args: string[], io: Io, deps: InitDeps): number {
 /** Where the skill is, apart from the project's files since it is in the user's folder. */
 function skillLines(skill: SkillResult | undefined): string[] {
   if (skill === undefined) return []
-  const text = {
-    written: `${skill.label} (written)`,
-    unchanged: `${skill.label} (unchanged)`,
-    failed: `${skill.label} could not be written: ${skill.failure}. The checks work without it.`,
-  }[skill.status]
+  const text =
+    skill.status === "failed"
+      ? `${skill.label} could not be written: ${skill.failure}. The checks work without it.`
+      : `${skill.label} (${skill.status})`
   return section("Skill, for all your projects:", [text])
 }
 

@@ -36,11 +36,7 @@ export interface InitRequest {
 }
 
 /** What became of the `interlint-rules` skill. `failure` says why it could not be written. */
-export interface SkillResult {
-  label: string
-  status: "written" | "unchanged" | "failed"
-  failure?: string
-}
+export type SkillResult = { label: string } & ({ status: "written" | "unchanged" } | { status: "failed"; failure: string })
 
 export type InitResult =
   /** `npm` says whether npm projects were looked for, and the `package.json` files that could not be read. */
@@ -100,10 +96,10 @@ export function initProject(projectDir: string, { agent, force }: InitRequest, d
   }
 }
 
-/** Copies the skill to the user's folder. The checks work without it, so a folder that cannot be written stops nothing. */
+/** Copies the skill to the user's folder. The checks work without it, so a failure to read or write it stops nothing. */
 function installSkill({ label, dir, files }: UserSkill, disk: ProjectFiles): SkillResult {
   try {
-    const outdated = files.filter((file) => disk.stateOf(dir, file) !== "unchanged")
+    const outdated = files().filter((file) => disk.stateOf(dir, file) !== "unchanged")
     for (const file of outdated) disk.write(dir, file)
     return { label, status: outdated.length === 0 ? "unchanged" : "written" }
   } catch (error) {

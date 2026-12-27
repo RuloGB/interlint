@@ -18,7 +18,7 @@ function skillIn(agentDir: string): UserSkill {
   return {
     label: `~/${agentDir}/skills/${SKILL}`,
     dir: join(homedir(), agentDir, "skills", SKILL),
-    files: skillPaths().map((path) => ({ path, content: readFileSync(join(SKILL_SOURCE, path), "utf8"), replace: true })),
+    files: () => skillPaths().map((path) => ({ path, content: readFileSync(join(SKILL_SOURCE, path), "utf8"), replace: true })),
   }
 }
 

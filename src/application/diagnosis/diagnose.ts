@@ -274,7 +274,7 @@ function skillFindings(agents: Agent[], deps: DoctorDeps): Finding[] {
   return [...byFolder.values()].map(({ agent, skill }) => {
     let states
     try {
-      states = skill.files.map((file) => deps.files.stateOf(skill.dir, file))
+      states = skill.files().map((file) => deps.files.stateOf(skill.dir, file))
     } catch (failure) {
       return warning(`skill ${skill.label} cannot be read: ${(failure as Error).message}`, "make it readable for your user")
     }

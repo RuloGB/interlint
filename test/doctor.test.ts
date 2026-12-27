@@ -33,7 +33,7 @@ function fakeDeps(overrides: Partial<DoctorDeps> = {}, disk: Record<string, stri
   const skill = (folder: string) => () => ({
     label: `~/${folder}/skills/interlint-rules`,
     dir: `/home/me/${folder}`,
-    files: [{ path: `~/${folder}/SKILL.md`, content: "skill", replace: true }],
+    files: () => [{ path: `~/${folder}/SKILL.md`, content: "skill", replace: true }],
   })
   const planned = (path: string, content: string) => () => [{ path, content, replace: true }]
   return {
@@ -197,6 +197,17 @@ describe("diagnose", () => {
     expect(errors(deps)).toEqual([
       { status: "error", text: "interlint.yaml cannot be read (EACCES)", fix: "check that your user may read it" },
     ])
+  })
+
+  it("only warns when Interlint's own copy of the skill cannot be read", () => {
+    const base = fakeDeps()
+    const broken = () => ({ ...base.skills["claude-code"](), files: () => { throw new Error("ENOENT: skills") } })
+    const deps = fakeDeps({ skills: { ...base.skills, "claude-code": broken } })
+
+    expect(errors(deps)).toEqual([])
+    expect(diagnose("/project", deps).sections.flatMap(({ findings }) => findings)).toContainEqual(
+      expect.objectContaining({ status: "warning", text: expect.stringContaining("cannot be read: ENOENT: skills") }),
+    )
   })
 
   it("says an agent's file that cannot be read cannot be read", () => {
@@ -578,7 +589,7 @@ describe("interlint doctor", () => {
     fakeExecutable("interlint")
     for (const file of claudeCodeSettingsFiles(projectDir)) writeProjectFile(projectDir, file)
     const skill = claudeCodeSkill()
-    for (const file of skill.files) writeProjectFile(skill.dir, file)
+    for (const file of skill.files()) writeProjectFile(skill.dir, file)
   }
 
   it("lists every finding as correct and exits 0 when everything is in place (S1)", async () => {

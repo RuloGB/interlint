@@ -2,7 +2,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { loadConfig } from "../src/adapters/driven/yaml-config/config.js"
+import { diskProjectFiles } from "../src/adapters/driven/fs/project-files.js"
+import { scanMavenProjects } from "../src/adapters/driven/maven/project-scan.js"
+import { loadConfig, yamlConfigFile } from "../src/adapters/driven/yaml-config/config.js"
+import { initProject } from "../src/application/setup/init-project.js"
 import { main } from "../src/main.js"
 
 let projectDir: string
@@ -609,6 +612,27 @@ describe("the interlint-rules skill init installs", () => {
     expect(exitCode).toBe(0)
     expect(stdout).toMatch(/~\/\.claude\/skills\/interlint-rules could not be written: .+\. The checks work without it\./)
     expect(existsSync(join(projectDir, ".claude", "settings.json"))).toBe(true)
+  })
+
+  it("does not stop init when Interlint's own copy of the skill cannot be read", () => {
+    const skill = () => ({ label: "~/skill", dir: homeDir, files: () => { throw new Error("ENOENT: skills") } })
+    const agentFile = () => [{ path: "agent.json", content: "{}", replace: true }]
+
+    const result = initProject(projectDir, { agent: "codex", force: false }, {
+      scan: scanMavenProjects,
+      scanNpm: () => ({ searched: false, projects: [], unreadable: [] }),
+      files: diskProjectFiles,
+      config: yamlConfigFile,
+      agents: { opencode: agentFile, "claude-code": agentFile, copilot: agentFile, codex: agentFile },
+      skills: { opencode: skill, "claude-code": skill, copilot: skill, codex: skill },
+      hasExecutable: () => true,
+    })
+
+    expect(result).toMatchObject({
+      status: "written",
+      written: ["interlint.yaml", "agent.json"],
+      skill: { label: "~/skill", status: "failed", failure: "ENOENT: skills" },
+    })
   })
 })
 

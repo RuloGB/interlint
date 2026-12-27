@@ -1,6 +1,6 @@
 # Claude Code
 
-Interlint works with Claude Code through six hooks in the project's settings.
+Interlint works with Claude Code through seven hooks in the project's settings.
 
 ## Set it up
 
