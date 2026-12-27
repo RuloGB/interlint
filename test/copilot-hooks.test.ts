@@ -239,6 +239,43 @@ describe("interlint hook copilot post-edit", () => {
   })
 })
 
+// The GitHub Copilot app on Windows gives the folder as `\\\\?\\C:\\shop` in the input, and as `C:\\shop` in COPILOT_PROJECT_DIR.
+describe.runIf(process.platform === "win32")("interlint hook copilot post-edit with extended-length paths", () => {
+  const extended = (path: string) => `\\\\?\\${path}`
+
+  it.each([
+    ["the input's cwd", () => postToolUse(JAVA_FILE(), { cwd: extended(projectDir) })],
+    ["the edited file", () => postToolUse(extended(JAVA_FILE()))],
+    ["both", () => postToolUse(extended(JAVA_FILE()), { cwd: extended(projectDir) })],
+    [
+      "the cwd of a patch with a relative path",
+      () =>
+        postToolUse("", {
+          cwd: extended(projectDir),
+          toolName: "apply_patch",
+          toolArgs: "*** Begin Patch\n*** Update File: src/main/java/shop/Order.java\n@@\n-a\n+b\n*** End Patch\n",
+        }),
+    ],
+  ])("runs the edit checks when %s has the prefix", async (_, input) => {
+    writeCheck("edit", VIOLATIONS_XML)
+
+    const { stdout } = await hook("post-edit", input())
+
+    expect(ran()).toBe(true)
+    expect(stdout).toContain("additionalContext")
+  })
+
+  it("runs the checks in the plain folder when only the input's cwd names the project", async () => {
+    vi.stubEnv("COPILOT_PROJECT_DIR", "")
+    writeCheck("edit", VIOLATIONS_XML)
+
+    const { stdout } = await hook("post-edit", postToolUse(JAVA_FILE(), { cwd: extended(projectDir) }), tempDir)
+
+    expect(ran()).toBe(true)
+    expect(stdout).toContain("additionalContext")
+  })
+})
+
 describe("interlint hook copilot stop", () => {
   /** The agent changes a file of the project: Copilot runs the post-edit hook for it. */
   async function agentEdits() {

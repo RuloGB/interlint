@@ -377,6 +377,26 @@ describe("protected files in GitHub Copilot", () => {
     })
   })
 
+  it.runIf(process.platform === "win32")("asks when only the input's cwd has the extended-length prefix", async () => {
+    project()
+    vi.stubEnv("COPILOT_PROJECT_DIR", projectDir)
+    const cwd = `\\\\?\\${projectDir}`
+    const edit = {
+      cwd,
+      toolName: "apply_patch",
+      toolArgs: `*** Begin Patch\n*** Update File: ${CHECKSTYLE}\n@@\n-a\n+b\n*** End Patch\n`,
+    }
+    await copilot("session-start", { source: "new", cwd })
+
+    const { stdout } = await copilot("pre-edit", edit)
+    writeFile(CHECKSTYLE, "<module name=\"Stricter\"/>\n")
+    await copilot("post-edit", edit)
+    const stop = await copilot("stop", { stop_hook_active: false, cwd })
+
+    expect(JSON.parse(stdout).permissionDecision).toBe("ask")
+    expect(stop.stdout).not.toContain("changed without the user's approval")
+  })
+
   it("blocks the task end for a protected file changed from the terminal", async () => {
     project()
     await copilot("session-start", { source: "new" })
