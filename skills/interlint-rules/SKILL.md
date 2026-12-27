@@ -33,6 +33,7 @@ Load it when the user wants the rules written in `AGENTS.md` checked by Interlin
 | Asks for a command before finishing, such as the tests | That command as a check, with no script |
 | Forbids changing some files | Add them to `protected` |
 | Forbids skipping the linters, as with `-Dcheckstyle.skip`, `-Dpmd.skip` or `-Dspotbugs.skip` | Never a check, whole or as part of another. Interlint runs the linters, so the agent runs only the tests of the code it changed, without them. Tell the user the rule goes against that, and give a line to replace it |
+| Asks to run the tests with those options, without the linters | It is right. Leave it as text and suggest no change |
 | Fits Checkstyle, PMD or SpotBugs better | Recommend it; this version does not write it |
 | Leaves no trace in the files, or is a matter of judgement | Leave it as text and say why |
 
@@ -44,7 +45,7 @@ No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`:
 2. Show one table with every rule: the rule, its state (checked, can be checked, stays as text) and the check or the reason. Name each missing tool and the rules it would cover.
 3. Ask which rules to turn into checks, and wait.
 4. Write each chosen check, following its reference. Leave `interlint.yaml` as it is.
-5. Prove each one: count the violations the project already has. Add temporary files that break the rule, one per way of breaking it, and others with the correct code that looks most like it. The check must name all the first and none of the second. Correct it until it does, then delete them.
+5. Prove each one: count the violations the project already has. Add temporary files that break the rule, one per way of breaking it, and others with the correct code that looks most like it. The check must name all the first and none of the second. Correct it until it does, then delete them. Then run `interlint check`: the project's own checks must accept your new files before step 7 protects them.
 6. Read [references/interlint-config.md](references/interlint-config.md). For each check show the proof, the existing violations and when it would run, with the reason. Ask for approval, and wait. If there are violations, ask whether to accept them for now or to leave the check out until they are fixed.
 7. Add the approved checks to `interlint.yaml` and their files to `protected`. Delete the files of the rejected ones.
 8. Run `interlint doctor`, which runs no check, and then `interlint check`. Fix what your changes broke. If the user paused Interlint for step 7, ask them to resume it.

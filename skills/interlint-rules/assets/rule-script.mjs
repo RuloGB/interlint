@@ -18,7 +18,8 @@ function violationsOf(file) {
   return readFileSync(file, "utf8")
     .split(/\r?\n/)
     .map((text, index) => ({ text: text.trim(), line: index + 1 }))
-    .filter(({ text }) => /\bTODO\b(?! [A-Z]+-\d+)/.test(text))
+    // Only in a comment: after `//` or `/*`, or on a line of a block comment that starts with `*`.
+    .filter(({ text }) => /(?:\/\/|\/\*|^\*).*\bTODO\b(?! [A-Z]+-\d+)/.test(text))
 }
 
 // From here on, every rule script is the same.

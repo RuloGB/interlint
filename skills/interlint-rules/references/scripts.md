@@ -6,7 +6,8 @@ A script checks the result, not the steps the agent took. It fits a rule only wh
 
 1. Copy [../assets/rule-script.mjs](../assets/rule-script.mjs) to `scripts/interlint/<rule>.mjs`. Interlint already needs Node, so the script runs the same on Windows, Linux and macOS. Add no dependency.
 2. Change `RULE`, `FIX`, `ROOTS`, `covers` and `violationsOf`. Leave the rest: it reads the edited files, the known violations and the arguments.
-3. For a rule about two files that must agree, let `covers` match either of them and read the other one in `violationsOf`. Report the violation on the file to correct.
+3. Accept only what the rule accepts. With "`TODO(#123)`" in the rule, `TODO PROJ-123` is a violation: ask the user before you allow another form. For a rule about comments, look only in comments.
+4. For a rule about two files that must agree, let `covers` match either of them and read the other one in `violationsOf`. Report the violation on the file to correct.
 
 The contract:
 

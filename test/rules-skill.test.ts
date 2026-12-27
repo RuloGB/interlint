@@ -46,6 +46,7 @@ describe("the interlint-rules skill", () => {
     const row = skill.split("\n").find((line) => line.startsWith("| Forbids skipping the linters"))
 
     for (const option of ["-Dcheckstyle.skip", "-Dpmd.skip", "-Dspotbugs.skip", "Never a check"]) expect(row).toContain(option)
+    expect(skill).toContain("| Asks to run the tests with those options, without the linters | It is right.")
   })
 
   it("links only to files it ships", () => {
@@ -120,6 +121,14 @@ describe("the script template of the interlint-rules skill", () => {
         "",
       ].join("\n"),
     )
+  })
+
+  it("looks for the TODO only in comments", () => {
+    writeFile("src/main/java/shop/Cart.java", 'class Cart {\n  String TODO = "TODO empty it";\n  /* TODO one */\n  /**\n   * TODO two\n   */\n}\n')
+
+    const { stderr } = run()
+
+    expect(stderr).toContain("Cart.java:3  /* TODO one */\nsrc/main/java/shop/Cart.java:5  * TODO two\n\n2 violations")
   })
 
   it("checks only the edited files after an edit, and the whole project without them", () => {
