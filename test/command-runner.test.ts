@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cmdFindsCommand, runCommand, shFindsCommand, toPlatformCommand } from "../src/adapters/driven/process/command-runner.js"
 
@@ -133,5 +133,57 @@ describe("runCommand", () => {
 
   it("marks a command that does not exist as not found", async () => {
     expect(await runCommand("interlint-no-such-command-f24", cwd)).toMatchObject({ notFound: true })
+  })
+
+  // In a Copilot hook on Windows, `mvnd` runs apart from the hook's output. The result must be the same.
+  describe.runIf(process.platform === "win32")("mvnd in a Copilot hook", () => {
+    let project: string
+
+    beforeEach(() => {
+      const bin = join(cwd, "bin")
+      project = join(cwd, "a (project) & more!")
+      for (const dir of [bin, project]) mkdirSync(dir)
+      writeFileSync(join(bin, "mvnd.cmd"), `@node "%~dp0mvnd.mjs" %*\r\n`)
+      writeFileSync(
+        join(bin, "mvnd.mjs"),
+        `console.log(JSON.stringify([process.argv.slice(2), process.cwd(), process.env.INTERLINT_FILES ?? null]))
+console.error("warning: ñ")
+if (process.argv.includes("chatty")) for (let i = 1; i <= 20000; i++) console.log("line " + i)
+process.exit(process.argv.includes("fail") ? 3 : 0)
+`,
+      )
+      vi.stubEnv("PATH", `${bin};${process.env.PATH}`)
+    })
+    afterEach(() => vi.unstubAllEnvs())
+
+    it.each([
+      ["mvnd -q verify"],
+      ["mvnd fail"],
+      ['mvnd "-Dname=a b" "x & y" -Dbang=! -Dpercent=100%'],
+      ["mvnd one && mvnd two"],
+      ["mvnd chatty"],
+    ])("gives for %s what it gives outside Copilot", async (command) => {
+      const files = ["src/A.java", "with space/ñ & %PATH%.java"]
+      vi.stubEnv("COPILOT_CLI", "")
+      const outside = await runCommand(command, project, files)
+      vi.stubEnv("COPILOT_CLI", "1")
+
+      expect(await runCommand(command, project, files)).toEqual(outside)
+      expect(outside.output).not.toBe("")
+    })
+
+    it("marks a missing mvnd as not found", async () => {
+      vi.stubEnv("COPILOT_CLI", "1")
+      vi.stubEnv("PATH", `${process.env.SystemRoot}\\System32;${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0`)
+
+      expect(await runCommand("mvnd verify", project)).toMatchObject({ exitCode: 1, notFound: true })
+    })
+
+    it("runs mvnd as elsewhere when PowerShell cannot be started", async () => {
+      vi.stubEnv("COPILOT_CLI", "1")
+      vi.stubEnv("PATH", `${join(cwd, "bin")};${dirname(process.execPath)}`)
+
+      expect(await runCommand("mvnd fail", project)).toMatchObject({ exitCode: 3 })
+    })
   })
 })

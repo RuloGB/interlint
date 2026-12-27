@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
-import { accessSync, constants, statSync } from "node:fs"
-import { delimiter, extname, resolve } from "node:path"
+import { accessSync, constants, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { delimiter, extname, join, resolve } from "node:path"
 import type { CommandResult, CommandRunner } from "../../../application/checking/ports.js"
 
 /** Keeps memory bounded on chatty builds; only the end of the output is ever shown. */
@@ -97,44 +98,121 @@ function environment(files: string[] = []): NodeJS.ProcessEnv {
   return files.length > 0 && whole ? { ...env, [FILES_VARIABLE]: list } : env
 }
 
-/** Runs a check's `run` command through the shell, as the team would type it. */
-export const runCommand: CommandRunner = (command, cwd, files) =>
-  new Promise((done) => {
-    let output = ""
-    let droppedLines = 0
-    const append = (chunk: Buffer) => {
-      output += chunk.toString("utf8")
+/** Keeps the end of a command's output and counts the lines left out before it. */
+function outputTail(): { append: (text: string) => void; result: (exitCode: number, notFound: boolean) => CommandResult } {
+  let output = ""
+  let droppedLines = 0
+  return {
+    append(text) {
+      output += text
       const extra = output.length - MAX_OUTPUT_CHARS
       if (extra <= 0) return
       droppedLines += output.slice(0, extra).split("\n").length - 1
       output = output.slice(extra)
-    }
-    const result = (exitCode: number, notFound: boolean): CommandResult => ({
+    },
+    result: (exitCode, notFound) => ({
       exitCode,
       output,
       ...(notFound ? { notFound: true } : {}),
       ...(droppedLines > 0 ? { droppedLines } : {}),
-    })
-    const platformCommand = toPlatformCommand(command)
+    }),
+  }
+}
+
+/** Runs a check's `run` command through the shell, as the team would type it. */
+export const runCommand: CommandRunner = async (command, cwd, files) => {
+  const platformCommand = toPlatformCommand(command)
+  const env = environment(files)
+  const unattached = holdsCopilotOutput(platformCommand) ? await runUnattached(platformCommand, cwd, env) : undefined
+  return unattached ?? runAttached(platformCommand, cwd, env)
+}
+
+function runAttached(command: string, cwd: string, env: NodeJS.ProcessEnv): Promise<CommandResult> {
+  return new Promise((done) => {
+    const { append, result } = outputTail()
     // windowsHide: a parent without a console, such as an agent's desktop app, would otherwise get a console window.
-    const child = spawn(platformCommand, {
-      cwd,
-      env: environment(files),
-      shell: true,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    })
-    child.stdout.on("data", append)
-    child.stderr.on("data", append)
+    const child = spawn(command, { cwd, env, shell: true, stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
+    child.stdout.on("data", (chunk: Buffer) => append(chunk.toString("utf8")))
+    child.stderr.on("data", (chunk: Buffer) => append(chunk.toString("utf8")))
     child.on("error", (error) => {
-      output += `${error.message}\n`
+      append(`${error.message}\n`)
       done(result(127, true))
     })
     child.on("close", (code) => {
       const exitCode = code ?? 1
-      done(result(exitCode, didNotStart(platformCommand, cwd, exitCode)))
+      done(result(exitCode, didNotStart(command, cwd, exitCode)))
     })
   })
+}
+
+/**
+ * Whether a command may leave a daemon that keeps the output of a Copilot hook open. On Windows Copilot runs its hooks
+ * through PowerShell, whose output every process below inherits, and waits until the last one closes it: a hook that
+ * started the Maven Daemon waited until its timeout, and then Copilot stopped the daemon too.
+ */
+function holdsCopilotOutput(command: string): boolean {
+  return process.platform === "win32" && process.env.COPILOT_CLI === "1" && /^mvnd(?:\.(?:exe|cmd))?$/i.test(firstWord(command) ?? "")
+}
+
+/** What PowerShell writes once the command runs. Without it, the command never started. */
+const STARTED = "interlint-started"
+
+/**
+ * Runs the command in a cmd.exe that inherits nothing, which only the Windows shell API behind `Start-Process` does.
+ * The command and its output file go in variables that cmd.exe expands after it reads the line, so no quoting changes
+ * them. The inner cmd.exe gets the command as `spawn` with `shell: true` would give it.
+ */
+const UNATTACHED_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  `$line = '/d /s /v:on /c ">"!INTERLINT_OUTPUT!" 2>&1 cmd.exe /d /s /c "!INTERLINT_COMMAND!""'`,
+  "$process = Start-Process -FilePath cmd.exe -ArgumentList $line -WindowStyle Hidden -PassThru",
+  // PowerShell gives the exit code only of a process whose handle it opened while the process ran.
+  "$null = $process.Handle",
+  `Write-Output '${STARTED}'`,
+  "Wait-Process -InputObject $process",
+  "exit $process.ExitCode",
+].join("; ")
+
+/** Undefined when the command could not start this way, such as without PowerShell. */
+function runUnattached(command: string, cwd: string, env: NodeJS.ProcessEnv): Promise<CommandResult | undefined> {
+  const dir = mkdtempSync(join(tmpdir(), "interlint-run-"))
+  const file = join(dir, "output.txt")
+  return new Promise<CommandResult | undefined>((done) => {
+    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", UNATTACHED_SCRIPT], {
+      cwd,
+      env: { ...env, INTERLINT_COMMAND: command, INTERLINT_OUTPUT: file },
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    })
+    let answer = ""
+    child.stdout.on("data", (chunk: Buffer) => (answer += chunk.toString("utf8")))
+    child.on("error", () => done(undefined))
+    child.on("close", (code) => {
+      if (!answer.includes(STARTED)) return done(undefined)
+      const { append, result } = outputTail()
+      append(readOr(file, ""))
+      const exitCode = code ?? 1
+      done(result(exitCode, didNotStart(command, cwd, exitCode)))
+    })
+  }).finally(() => removeQuietly(dir))
+}
+
+function readOr(file: string, fallback: string): string {
+  try {
+    return readFileSync(file, "utf8")
+  } catch {
+    return fallback
+  }
+}
+
+/** A daemon may still hold the file. It is in the temporary folder, so leaving it there breaks nothing. */
+function removeQuietly(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true })
+  } catch {
+    // Left for the system to clean.
+  }
+}
 
 /** The program a command starts with, without the quotes around it. */
 function firstWord(command: string): string | undefined {
