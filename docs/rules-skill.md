@@ -38,6 +38,12 @@ The skill uses your agent's model, which can misread a rule: read each check bef
 - **Claude Code and GitHub Copilot** ask you before the edit. Allow it.
 - **Codex and OpenCode** cannot tell Interlint that you allowed an edit. The skill asks you to send `interlint: pause`, makes the changes, and asks you to send `interlint: resume`. See [Pausing Interlint](usage.md#pausing-interlint).
 
+If a client that should ask does not, Interlint blocks the end of the task because the file changed without your approval. The skill then puts the file back and uses `interlint: pause` and `interlint: resume` there too.
+
+## Rules against skipping the linters
+
+Interlint runs your linters, so your agent only needs to run the tests of the code it changed, without them: `./mvnw test -Dtest=OrderTest -Dcheckstyle.skip -Dpmd.skip -Dspotbugs.skip`. The skill never writes a check against those options. If `AGENTS.md` forbids them, it tells you and suggests another line; you decide whether to change it.
+
 ## Violations you already have
 
 You can accept them for now, so only new ones block the agent:

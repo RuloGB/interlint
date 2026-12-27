@@ -42,6 +42,12 @@ describe("the interlint-rules skill", () => {
     for (const agent of AGENTS) expect(skill).toContain(`\`${agent}\``)
   })
 
+  it("never makes a check of the options that skip the linters, which Interlint runs", () => {
+    const row = skill.split("\n").find((line) => line.startsWith("| Forbids skipping the linters"))
+
+    for (const option of ["-Dcheckstyle.skip", "-Dpmd.skip", "-Dspotbugs.skip", "Never a check"]) expect(row).toContain(option)
+  })
+
   it("links only to files it ships", () => {
     const markdown = ["SKILL.md", ...readdirSync(join(SKILL_DIR, "references")).map((name) => `references/${name}`)]
     for (const file of markdown) {

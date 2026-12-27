@@ -32,6 +32,7 @@ Load it when the user wants the rules written in `AGENTS.md` checked by Interlin
 | Shows in files ArchUnit cannot see: comments, SQL, names, two files that must agree | Script: [references/scripts.md](references/scripts.md) |
 | Asks for a command before finishing, such as the tests | That command as a check, with no script |
 | Forbids changing some files | Add them to `protected` |
+| Forbids skipping the linters, as with `-Dcheckstyle.skip`, `-Dpmd.skip` or `-Dspotbugs.skip` | Never a check, whole or as part of another. Interlint runs the linters, so the agent runs only the tests of the code it changed, without them. Tell the user the rule goes against that, and give a line to replace it |
 | Fits Checkstyle, PMD or SpotBugs better | Recommend it; this version does not write it |
 | Leaves no trace in the files, or is a matter of judgement | Leave it as text and say why |
 

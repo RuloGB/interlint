@@ -55,5 +55,6 @@ protected:
 - Only the user's own message pauses or resumes Interlint. Do not look for another way.
 - While it is paused, Interlint checks nothing by itself. Change only what the user approved.
 - If you do not know which client you run in, ask.
+- If Interlint says a file changed without the user's approval after an edit they allowed, the client did not ask on Interlint's behalf. Do not make the same edit again: put the file back as it was and follow the steps for Codex and OpenCode. An answer to a question of yours is not an approval for Interlint.
 
 Keep the comments and the order of the file. Change only what the user approved.
