@@ -1,0 +1,39 @@
+# Apart from ci.yml because GitHub sometimes has no macOS runner to give: the job is then cancelled
+# after 15 minutes without running, and it would mark the whole CI run as failed.
+# Keep the steps the same as in ci.yml.
+name: CI macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: macos-15-intel
+    # Intel, because GitHub is often out of Apple Silicon runners (macos-latest).
+    # GitHub plans to remove its Intel runners in August 2027: go back to macos-latest before then.
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+
+      # The minimum version in package.json's engines.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      # test/package.test.ts reads dist/, so build before the tests.
+      - run: npm run build
+      - run: npm test
+      # Packs Interlint and runs npx interlint init from the tarball in a clean project.
+      - run: npm run test:pack
