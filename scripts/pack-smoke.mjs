@@ -2,7 +2,7 @@
 // Packs Interlint as npm would publish it and runs `npx interlint init` from that package
 // in a clean Maven project outside this repository. Exits non-zero if any step fails.
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -20,7 +20,9 @@ const SKILL_DIRS = {
   copilot: ".agents/skills/interlint-rules",
   codex: ".agents/skills/interlint-rules",
 }
-const SKILL_FILES = ["SKILL.md", "assets/rule-script.mjs", "references/interlint-config.md"]
+const SKILL_SOURCE = join(ROOT, "skills", "interlint-rules")
+/** Every file of the skill in this repository, relative to its folder. */
+const SKILL_FILES = readdirSync(SKILL_SOURCE, { recursive: true }).filter((file) => statSync(join(SKILL_SOURCE, file)).isFile())
 
 const scratch = mkdtempSync(join(tmpdir(), "interlint-pack-"))
 try {
@@ -39,7 +41,7 @@ try {
     for (const file of SKILL_FILES) {
       if (!existsSync(join(home, SKILL_DIRS[agent], file))) fail(`init --agent ${agent} did not install ${file} of the skill`)
     }
-    console.log(`ok: npx interlint init --agent ${agent}`)
+    console.log(`ok: npx interlint init --agent ${agent}, with the ${SKILL_FILES.length} files of the skill`)
   }
 } catch (error) {
   console.error(`pack-smoke: ${error.message}`)
