@@ -75,6 +75,18 @@ describe("the interlint-rules skill", () => {
     for (const linter of ["ArchUnit", "Checkstyle", "PMD", "SpotBugs", "ESLint", "dependency-cruiser"]) expect(gates).toContain(linter)
   })
 
+  it("covers the whole project with a rule that names no folder", () => {
+    const step = (number: number) => skill.split("\n").find((line) => line.startsWith(`${number}. `))
+    expect(step(4)).toContain("the whole project when it names no folder")
+    expect(step(5)).toContain("in each folder the rule covers")
+
+    // The example has a rule for every file and one for a folder, whose options replace the first ones: it repeats them.
+    const npm = readFileSync(join(SKILL_DIR, "references", "npm-linters.md"), "utf8").replaceAll("\r\n", "\n")
+    const example = [...npm.matchAll(/```js\n([\s\S]+?)```/g)].map(([, block]) => block!).find((block) => block.includes("export default"))!
+    const [everywhere, domain] = example.split('files: ["src/domain/**/*.ts"]')
+    for (const part of [everywhere, domain]) expect(part).toMatch(/"no-restricted-syntax": \[\s*"error",\s*noEnum\b/)
+  })
+
   it("keeps the ESLint and dependency-cruiser reports where Interlint reads them", () => {
     const npm = readFileSync(join(SKILL_DIR, "references", "npm-linters.md"), "utf8")
 

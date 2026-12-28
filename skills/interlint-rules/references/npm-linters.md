@@ -54,19 +54,23 @@ module.exports = {
 
 ### ESLint
 
-A whole `eslint.config.mjs` for TypeScript. In one that exists, add only the last object, at the end:
+A whole `eslint.config.mjs` for TypeScript. The first rule names no folder, so it covers every file; the second is only for the domain. In a configuration that exists, add only the objects with your rules, at the end:
 
 ```js
 import tseslint from "typescript-eslint"
 
+const noEnum = { selector: "TSEnumDeclaration", message: "Write a union of literals" }
+
 export default [
   { ignores: ["dist/"] },
   { files: ["**/*.ts"], languageOptions: { parser: tseslint.parser } },
+  { files: ["**/*.ts"], rules: { "no-restricted-syntax": ["error", noEnum] } },
   {
     files: ["src/domain/**/*.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",
+        noEnum,
         { selector: "NewExpression[callee.name='Date'][arguments.length=0]", message: "Take the time from the Clock the use case receives" },
         { selector: "MemberExpression[object.name='Date'][property.name='now']", message: "Take the time from the Clock the use case receives" },
       ],
@@ -75,7 +79,7 @@ export default [
 ]
 ```
 
-- **The last object that sets a rule for a file replaces its options,** it does not add to them: the `no-restricted-syntax` above would turn off the selectors the project already has there. See them with `npx --no -- eslint --print-config <file>` and repeat them in yours.
+- **The last object that sets a rule for a file replaces its options,** it does not add to them: without `noEnum` in the second one, the domain could use enums. The selectors the project already has are turned off the same way. See them with `npx --no -- eslint --print-config <file>` and repeat them in yours.
 - Do not write the selector from memory: prove it. `new Date("2026-01-01")` is correct here, and `const { now } = Date` gets past it. Tell the user what stays out.
 - A rule that needs types, such as `@typescript-eslint/no-floating-promises`, needs `parserOptions: { projectService: true }` too, and makes ESLint slower.
 
