@@ -19,4 +19,6 @@ npm install && npm run build && npm link
 
 ## CI
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push to `main` and every pull request, on Linux, Windows and macOS with Node 22: `npm ci`, `typecheck`, `build`, `test` and `test:pack`. Any failing step fails the run.
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push to `main` and every pull request, on Linux and Windows with Node 22: `npm ci`, `typecheck`, `build`, `test` and `test:pack`. Any failing step fails the run.
+
+[`.github/workflows/ci-macos.yml`](../.github/workflows/ci-macos.yml) runs the same steps on macOS. It is a workflow of its own because GitHub sometimes has no macOS runner to give: the job is then cancelled after 15 minutes without running a test. The run's annotations say `The job was not acquired by Runner`; run it again with `gh run rerun <run-id> --failed`. The badge in the README shows `ci.yml` only, so check this run too before a release.

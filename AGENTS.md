@@ -25,7 +25,7 @@ Requires Node 22 or later.
 | `npm test` | Runs the Vitest suite. `test/package.test.ts` reads `dist/`, so build first |
 | `npm run test:pack` | Packs Interlint and runs `npx interlint init` from the tarball in a clean Maven project |
 
-Before you report a change as done, run `npm run typecheck`, `npm run build` and `npm test`. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs those plus `test:pack` on Linux, Windows and macOS.
+Before you report a change as done, run `npm run typecheck`, `npm run build` and `npm test`. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs those plus `test:pack` on Linux and Windows, and [.github/workflows/ci-macos.yml](.github/workflows/ci-macos.yml) does the same on macOS.
 
 ## Architecture
 

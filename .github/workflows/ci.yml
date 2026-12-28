@@ -1,3 +1,4 @@
+# macOS runs in ci-macos.yml. Keep the steps the same in both.
 name: CI
 
 on:
@@ -19,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v5
 
