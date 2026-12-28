@@ -26,11 +26,11 @@ The rules of the one at the root apply to the whole project, those of any other 
 
 By package when the folder has one of its own, and otherwise by path. These limit a rule to the `application` module:
 
-- **ArchUnit:** `.that().resideInAPackage("com.acme.orders.application..")`. By path, where the classes were compiled:
+- **ArchUnit:** `.that().resideInAPackage("com.acme.orders.application..")`. By path, of the compiled classes or of the jar a longer build, such as `verify`, takes them from:
 
   ```java
   static final DescribedPredicate<JavaClass> IN_APPLICATION = DescribedPredicate.describe("are in the application module",
-      type -> type.getSource().map(source -> source.getUri().getPath().contains("/application/target/")).orElse(false));
+      type -> type.getSource().map(source -> source.getUri().toString().contains("/application/target/")).orElse(false));
   ```
 
 - **PMD:** start the query at the file's package, as in `//CompilationUnit[PackageDeclaration[starts-with(@Name, 'com.acme.orders.application')]]//MethodCall[...]`.
