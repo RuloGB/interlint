@@ -8,7 +8,8 @@ import type { RuleFailure, Violation } from "../../../domain/violation.js"
 const ERROR = "error"
 /**
  * The issues dependency-cruiser gives when the configuration asks for a compiler that is missing or not supported, such
- * as TypeScript 7.0, with the options that ask for it. Without any of them, it is `parser` that does.
+ * as TypeScript 7.0, with the options that ask for it. Without any of them, it is `parser` that does. TypeScript goes
+ * first: it also reads what swc does, so it is the one to install when both are missing.
  */
 const MISSING_COMPILERS = [
   { issue: "missing-tsc-transpiler", compiler: "TypeScript", options: ["tsPreCompilationDeps", "detectJSDocImports"], install: "typescript@5" },
@@ -118,19 +119,24 @@ export function parseDepcruiseJson(json: string): DepcruiseReport {
 /**
  * Why it may have left out sources or imports, and exited 0 without their violations: the compiler its configuration
  * asks for is missing. That includes a project with only JavaScript, since the report does not say what was left out.
- * Nothing when another compiler, such as swc in place of TypeScript, read the TypeScript sources, unless the imports of
- * JSDoc were asked for: only TypeScript reads them.
+ * Nothing when another compiler, such as swc in place of TypeScript, read the TypeScript sources: dependency-cruiser
+ * resolves the path aliases of `tsConfig` without TypeScript. Only the imports of JSDoc need TypeScript itself.
  */
 function missingCompiler({ environment, optionsUsed }: Record<string, unknown>): string | undefined {
   if (!isRecord(environment) || !Array.isArray(environment.issues)) return undefined
   const names = environment.issues.map((issue: unknown) => (isRecord(issue) ? issue.name : undefined))
-  const missing = MISSING_COMPILERS.find(({ issue }) => names.includes(issue))
-  if (missing === undefined) return undefined
+  const missing = MISSING_COMPILERS.filter(({ issue }) => names.includes(issue))
+  const [first] = missing
+  if (first === undefined) return undefined
   const used = isRecord(optionsUsed) ? optionsUsed : {}
-  const asking = missing.options.filter((option) => Boolean(used[option]))
+  const asking = missing
+    .filter(({ compiler }) => compiler === first.compiler)
+    .flatMap(({ options }) => {
+      const set = options.filter((option) => Boolean(used[option]))
+      return set.length > 0 ? set : ["parser"]
+    })
   if (readsTypescript(environment) && !asking.includes("detectJSDocImports")) return undefined
-  const options = asking.length > 0 ? asking.join(", ") : "parser"
-  return `dependency-cruiser did not analyze every source: its configuration asks for ${missing.compiler} (${options}), and the project has no version it supports. Install one, such as ${missing.install}`
+  return `dependency-cruiser did not analyze every source: its configuration asks for ${first.compiler} (${asking.join(", ")}), and the project has no version it supports. Install one, such as ${first.install}`
 }
 
 function readsTypescript({ extensionsFound }: Record<string, unknown>): boolean {

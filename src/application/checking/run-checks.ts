@@ -458,21 +458,22 @@ function agentOutcomeOf(
   // when the command failed, and a zero exit passes even without a report, since the build may skip the plugin.
   const exitCodeDecides = reader.alsoListsAccepted === true
   const leftOut = incomplete === undefined ? {} : { incomplete }
+  const failed: CheckOutcome = { check, durationMs, status: "failed", command, exitCode, outputTail: tail(output), ...leftOut }
   const all = failures.map((failure) => withPathsFromRoot(check, failure))
   const shown = onlyFiles === undefined ? all : inFiles(all, onlyFiles)
   if (shown.length > 0 && (exitCode !== 0 || !exitCodeDecides)) {
     return { check, durationMs, status: "violations", failures: shown, ...leftOut }
   }
+  // What the tool left out may be in the edited files, so a run that left something out never passes.
+  if (incomplete !== undefined) return failed
   // At edit, failures all in files the edit did not change are not the edit's: task end reports them.
-  if (all.length > 0 && shown.length === 0 && incomplete === undefined) return { check, durationMs, status: "passed" }
+  if (all.length > 0 && shown.length === 0) return { check, durationMs, status: "passed" }
   // A run that failed only on violations frozen in a broken store failed on the team's accepted debt, not the agent's.
   // A run that also failed for another reason, such as a module that does not compile, is still a failure.
   const onlyFrozen = all.length === 0 && otherFailure !== true && brokenStores?.some(({ hidden }) => hidden > 0)
   if (onlyFrozen) return { check, durationMs, status: "passed" }
   // Without a fresh report, a zero exit code may mean the tests were skipped, not that they passed.
-  if (exitCode !== 0 || incomplete !== undefined || (!found && !exitCodeDecides)) {
-    return { check, durationMs, status: "failed", command, exitCode, outputTail: tail(output), ...leftOut }
-  }
+  if (exitCode !== 0 || (!found && !exitCodeDecides)) return failed
   return { check, durationMs, status: "passed" }
 }
 

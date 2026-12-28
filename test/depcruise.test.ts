@@ -211,6 +211,20 @@ describe("parseDepcruiseJson", () => {
     },
   )
 
+  it("names the options of every issue about the same compiler", () => {
+    const issues = ["missing-tsc-transpiler", "missing-typescript-transpiler"]
+    const json = JSON.stringify(report([], { issues, optionsUsed: { parser: "tsc", tsConfig: { fileName: "tsconfig.json" } } }))
+
+    expect(parseDepcruiseJson(json).incomplete).toContain("asks for TypeScript (parser, tsConfig)")
+  })
+
+  it("accepts swc for a tsConfig, whose path aliases dependency-cruiser resolves without TypeScript", () => {
+    const issues = ["missing-typescript-transpiler"]
+    const json = JSON.stringify(report([], { issues, readsTypescript: true, optionsUsed: { tsConfig: { fileName: "tsconfig.json" } } }))
+
+    expect(parseDepcruiseJson(json)).toEqual({ cruised: true, failures: [] })
+  })
+
   it("keeps the violations of the files it did analyze when it left others out", () => {
     const json = JSON.stringify(report([domainToInfra], withoutTypescript))
 
