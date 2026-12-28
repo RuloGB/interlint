@@ -65,14 +65,14 @@ describe("the interlint-rules skill", () => {
   })
 
   it("shows checks this version of Interlint accepts", () => {
-    const blocks = ["archunit", "interlint-config", "maven-linters", "scripts"].flatMap((name) =>
+    const blocks = ["archunit", "interlint-config", "maven-linters", "modules", "scripts"].flatMap((name) =>
       [...readFileSync(join(SKILL_DIR, "references", `${name}.md`), "utf8").replaceAll("\r\n", "\n").matchAll(/```yaml\n([\s\S]+?)```/g)].map(
         ([, block]) => block!,
       ),
     )
     const checks = blocks.filter((block) => !block.startsWith("protected:")).map((block) => (block.startsWith("checks:") ? block : `checks:\n${block}`))
     const protectedLists = blocks.filter((block) => block.startsWith("protected:"))
-    expect(checks.length).toBe(4)
+    expect(checks.length).toBe(5)
     expect(protectedLists.length).toBe(1)
 
     for (const block of [...checks, `${checks[0]}${protectedLists[0]}`]) {
@@ -183,6 +183,20 @@ describe("the script template of the interlint-rules skill", () => {
     expect(run().status).toBe(0)
     writeFile("src/main/java/shop/Cart.java", "// TODO empty it\n".repeat(3))
     expect(run()).toMatchObject({ status: 1, stderr: expect.stringContaining("1 violation of the rule") })
+  })
+
+  it("covers the main code of every module, and no other, as references/modules.md says", () => {
+    const modules = readFileSync(join(SKILL_DIR, "references", "modules.md"), "utf8").replaceAll("\r\n", "\n")
+    const [, roots, covers] = /```js\n(const ROOTS = .+)\n(const covers = .+)\n```/.exec(modules)!
+    const template = readFileSync(join(projectDir, SCRIPT), "utf8")
+    writeFile(SCRIPT, template.replace(/^const ROOTS = .+$/m, () => roots!).replace(/^const covers = .+$/m, () => covers!))
+    const covered = ["orders/domain/src/main/java/shop/Order.java", "src/main/java/shop/Cart.java"]
+    const others = ["orders/domain/src/test/java/shop/OrderTest.java", "orders/domain/target/src/main/java/shop/Order.java"]
+    for (const path of [...covered, ...others]) writeFile(path, "// TODO empty it\n")
+
+    expect(run({ args: ["--list"] }).stdout).toBe(covered.map((path) => `${path}: // TODO empty it\n`).join(""))
+    expect(run({ edited: covered.slice(0, 1) }).status).toBe(1)
+    expect(run({ edited: others.slice(0, 1) }).status).toBe(0)
   })
 
   it("never writes its list of known violations", () => {

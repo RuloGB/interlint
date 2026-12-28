@@ -38,6 +38,7 @@ describe("the npm package", () => {
         "skills/interlint-rules/references/archunit.md",
         "skills/interlint-rules/references/interlint-config.md",
         "skills/interlint-rules/references/maven-linters.md",
+        "skills/interlint-rules/references/modules.md",
         "skills/interlint-rules/references/scripts.md",
       ]),
     )

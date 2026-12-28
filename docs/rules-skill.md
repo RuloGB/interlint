@@ -56,6 +56,14 @@ You can accept them for now, so only new ones block the agent:
 
 When a rule needs ArchUnit, Checkstyle or PMD and your build does not run it, the skill says which rules it would cover. If you accept, it adds the tool to your `pom.xml` with only the rules you approved. That changes the build of your whole team, so look at it in review. SpotBugs is only recommended.
 
+## Several AGENTS.md, modules or projects
+
+Run the skill where `interlint.yaml` is. When it finds more than one `AGENTS.md` and you named none, it asks which ones to work with; you can choose several. The rules of the one at the root apply to everything, and those of any other only to its folder.
+
+- **In a Maven project with modules,** a linter rule goes in the configuration the modules share, and an ArchUnit test in the module that already holds yours.
+- **In a folder with several projects,** each one gets its own rules, since each has its own configuration. A script is one for all.
+- **In a module that does not run a linter,** its rules do nothing: the skill names those modules, and turns the linter on only if you agree.
+
 ## Limits
 
-It covers Maven projects, with ArchUnit tests, Checkstyle, PMD and SpotBugs rules, and scripts. It writes no new SpotBugs detector and changes no configuration shared from outside the project, such as that of an external parent. In a project without Maven it gives only the table.
+It covers Maven projects, with one or several modules, with ArchUnit tests, Checkstyle, PMD and SpotBugs rules, and scripts. It writes no new SpotBugs detector and changes no configuration shared from outside the project, such as that of an external parent. In a project without Maven it gives only the table.

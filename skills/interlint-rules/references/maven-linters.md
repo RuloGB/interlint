@@ -30,7 +30,7 @@ A file that comes from a dependency or from a parent outside the project is shar
 The rule files are usually protected, so prove the rule in a copy of the project and change the real files once, after the approval. Do not try a rule with `-Dcheckstyle.config.location` or `-Dpmd.rulesets`: Maven ignores them when `pom.xml` has the setting.
 
 1. From the directory of the outermost `pom.xml`, run `node <this skill's folder>/assets/copy-project.mjs`. It prints the path of the copy. Do steps 2 to 5 there.
-2. Run the check's own command from `interlint.yaml`, with `./mvnw` (or `mvn`) and not `mvnd`, whose daemon would keep the copy open. It must pass before you change anything.
+2. Run the check's own command from `interlint.yaml`, with `./mvnw` (or `mvn`) and not `mvnd`, whose daemon would keep the copy open. It must report nothing before you change anything. With `-fn` Maven always exits with 0: read the reports.
 3. Write the rule with an identifier made from its text, a message that says what to do instead, and a severity that fails the build: `error` in Checkstyle unless `violationSeverity` says other, a PMD `priority` within `failurePriority`.
 4. Run it again and count: those are the violations the project already has.
 5. Add the bad and the good files, as step 5 of the skill says, and run it again. Read the report in `target/`: `checkstyle-result.xml`, `pmd.xml` or `spotbugsXml.xml`. A failed build is no proof, since another rule may have failed it.
@@ -65,8 +65,12 @@ An XPath rule goes in the ruleset, beside the others:
   <properties>
     <property name="xpath">
       <value><![CDATA[
-(//(WhileStatement|DoStatement)/* | //ForStatement/*[not(self::ForInit)] | //ForeachStatement/*[last()])
-  /descendant-or-self::MethodCall[*[1][pmd-java:typeIs('shop.OrderRepository')]]
+(
+  //(WhileStatement|DoStatement)/* | //ForStatement/*[not(self::ForInit)] | //ForeachStatement/*[last()]
+  | //MethodCall[*[1][pmd-java:typeIs('java.util.stream.BaseStream')]
+      or @MethodName = ('forEach', 'forEachRemaining', 'removeIf', 'replaceAll')]
+    /ArgumentList/(LambdaExpression|MethodReference)
+)/descendant-or-self::*[self::MethodCall or self::MethodReference][*[1][pmd-java:typeIs('shop.OrderRepository')]]
 ]]></value>
     </property>
   </properties>
@@ -76,7 +80,8 @@ An XPath rule goes in the ruleset, beside the others:
 - `pmd-java:typeIs` and `pmd-java:matchesSig` compare types, so names need no guessing. They need the compiled classes: keep `compile` in the command.
 - `typeIs` takes one type. For a rule about a package, list all its types with `or`, and tell the user that a new one has to be added.
 - `/*//MethodCall` leaves out a call that is itself the child, as in `while (repository.exists(id))`: use `descendant-or-self`, as here.
-- This one does not see `ids.forEach(id -> repository.find(id))`. Say which ways of breaking the rule stay out, or cover them.
+- Of the arguments of a stream or `forEach`, take only lambdas and method references. The others run once: `all.addAll(repository.findAll())` and `cache.put(id, repository.find(id))` are correct.
+- No rule sees everything: this one misses a private method that calls the repository and is called in a loop. Tell the user what stays out.
 
 ### SpotBugs
 
@@ -132,7 +137,7 @@ Run the check in the copy once more: it must pass with the known violations and 
 
 Only when the user accepts it, and only Checkstyle or PMD: recommend SpotBugs without installing it. Say that it changes the build of the whole team.
 
-- Add the plugin to `<build><plugins>` with its current version, one execution of `check` with an `id` and `<phase>verify</phase>`, and a rule file of the project, such as `config/checkstyle/checkstyle.xml` or `config/pmd/pmd.xml`. In a project with modules, add it to the parent.
+- Add the plugin to `<build><plugins>` with its current version, one execution of `check` with an `id` and `<phase>verify</phase>`, and a rule file of the project, such as `config/checkstyle/checkstyle.xml` or `config/pmd/pmd.xml`. In a project with modules, add it to the parent. Checks of several modules: [modules.md](modules.md).
 - The rule file holds only the approved rules. Never start from a whole ruleset, which would block the agent for rules nobody asked for.
 - For Checkstyle, add the current `com.puppycrawl.tools:checkstyle` to the plugin's `<dependencies>`: the plugin brings an old one that cannot read recent Java.
 

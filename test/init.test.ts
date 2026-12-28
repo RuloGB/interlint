@@ -565,6 +565,7 @@ describe("the interlint-rules skill init installs", () => {
     "references/archunit.md",
     "references/interlint-config.md",
     "references/maven-linters.md",
+    "references/modules.md",
     "references/scripts.md",
   ]
   const CLAUDE = join(".claude", "skills", "interlint-rules")

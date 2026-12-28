@@ -3,7 +3,7 @@
 ## Where the rule goes
 
 - Put the new rules in one class, `AgentsMdRulesTest`, beside the project's `@ArchTest` classes. Without any, use the project's base package in `src/test/java`. Copy the packages and import options of the existing `@AnalyzeClasses`, or import only production classes.
-- In a project with modules, use the module whose tests already hold the `@ArchTest` classes: its classpath must see the code the rule covers.
+- In a project with modules, use the module whose tests already hold the `@ArchTest` classes: its classpath must see the code the rule covers. See [modules.md](modules.md).
 - One `@ArchTest static final ArchRule` per rule, named after the rule. `.because(...)` tells the agent why, and what to do instead.
 - Without ArchUnit in the build, propose adding it with test scope (`archunit-junit5` with JUnit 5) and say which rules it would cover. Look up the current version; do not write one from memory.
 
@@ -50,7 +50,7 @@ static final ArchRule NOW_NEEDS_A_CLOCK = FreezingArchRule.freeze(noClasses()
 ```
 
 - Create its store once, with `-Darchunit.freeze.store.default.allowStoreCreation=true` on that command only. Do not set it in `archunit.properties`: with it on, a lost store would silently accept every violation.
-- The store is `archunit_store`, or `freeze.store.default.path` in `src/test/resources/archunit.properties`. Tell the user to commit it.
+- The store is `archunit_store`, or `freeze.store.default.path` in `src/test/resources/archunit.properties`. Look for it in its folder, not with git: it may be in `.gitignore`. Tell the user to commit it, since the rule fails on a machine without it.
 - Check that it holds the violations counted before and no others, then repeat the bad example: a new violation must still fail. Delete it and see the check pass.
 - Leave the store out of `protected`, and leave `allowStoreUpdate` as it is: ArchUnit removes the violations that get fixed, and must be able to. Tell the user that Interlint will therefore not warn if an agent adds violations to the store, so changes to it need a look in review.
 
