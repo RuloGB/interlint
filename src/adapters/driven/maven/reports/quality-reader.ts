@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
 import { XMLParser } from "fast-xml-parser"
 import type { ReportReader, ReportResult, ReportSnapshot } from "../../../../application/checking/ports.js"
@@ -181,6 +181,31 @@ export function readFreshQualityReports(projectDir: string, command: string, sin
   return { found: true, failures: failuresIn(reports, projectDir, plugins) }
 }
 
+/**
+ * Removes the Checkstyle reports written or rewritten since `before`. Only `checkstyle:check` is limited to the edited
+ * files, so the PMD and SpotBugs reports of the same run are whole and stay.
+ * A report that cannot be deleted, such as one another program holds open on Windows, gets a date before any change to
+ * the project instead, which Windows allows: `readFreshQualityReports` then takes it for an old one.
+ */
+function discardPartialReports(projectDir: string, before: ReportSnapshot): void {
+  for (const path of reportFiles(projectDir)) {
+    if (!path.endsWith(CHECKSTYLE_REPORT) || before.get(path) === fingerprint(path)) continue
+    try {
+      rmSync(path)
+    } catch {
+      makeOld(path)
+    }
+  }
+}
+
+function makeOld(path: string): void {
+  try {
+    utimesSync(path, 0, 0)
+  } catch {
+    // The edit's result is already read: failing here would hide it.
+  }
+}
+
 /** Whether the Checkstyle, PMD or SpotBugs report ends as one written whole does. */
 function isComplete(path: string): boolean {
   const xml = readFileSync(path, "utf8")
@@ -223,6 +248,7 @@ export const mavenQualityReader: ReportReader = {
   read: (projectDir, before, output, run, command) =>
     readQualityReports(projectDir, before, output, command, (run.droppedLines ?? 0) > 0),
   readFresh: readFreshQualityReports,
+  discardPartial: discardPartialReports,
   alsoListsAccepted: true,
 }
 

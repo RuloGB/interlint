@@ -1,4 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -347,6 +349,89 @@ describe("readQualityReports", () => {
   it("is the reader of a report that also lists what the build accepted", () => {
     expect(mavenQualityReader.alsoListsAccepted).toBe(true)
   })
+})
+
+describe("mavenQualityReader.discardPartial", () => {
+  let projectDir: string
+
+  beforeEach(() => {
+    projectDir = mkdtempSync(join(tmpdir(), "interlint-partial-maven-"))
+    writeFileSync(join(projectDir, "pom.xml"), "<project><modules><module>app</module><module>domain</module></modules></project>")
+    for (const module of ["app", "domain"]) {
+      mkdirSync(join(projectDir, module, "target"), { recursive: true })
+      writeFileSync(join(projectDir, module, "pom.xml"), "<project/>")
+    }
+  })
+
+  afterEach(() => {
+    rmSync(projectDir, { recursive: true, force: true })
+  })
+
+  const at = (path: string) => join(projectDir, path)
+
+  it("removes the Checkstyle reports written since the snapshot, in every module, and keeps the others", () => {
+    writeFileSync(at("app/target/checkstyle-result.xml"), "old")
+    writeFileSync(at("domain/target/checkstyle-result.xml"), "old")
+    const before = snapshotQualityReports(projectDir)
+    writeFileSync(at("app/target/checkstyle-result.xml"), checkstyleXml({}))
+    mkdirSync(at("target"))
+    writeFileSync(at("target/checkstyle-result.xml"), checkstyleXml({}))
+
+    mavenQualityReader.discardPartial?.(projectDir, before)
+
+    expect(existsSync(at("app/target/checkstyle-result.xml"))).toBe(false)
+    expect(existsSync(at("target/checkstyle-result.xml"))).toBe(false)
+    expect(existsSync(at("domain/target/checkstyle-result.xml"))).toBe(true)
+  })
+
+  it("keeps the PMD and SpotBugs reports of the same run, since an edit never limits them", () => {
+    writeFileSync(at("app/target/checkstyle-result.xml"), checkstyleXml({}))
+    writeFileSync(at("app/target/pmd.xml"), pmdXml({}))
+    writeFileSync(at("app/target/spotbugsXml.xml"), "<BugCollection></BugCollection>")
+
+    mavenQualityReader.discardPartial?.(projectDir, new Map())
+
+    expect(existsSync(at("app/target/checkstyle-result.xml"))).toBe(false)
+    expect(existsSync(at("app/target/pmd.xml"))).toBe(true)
+    expect(existsSync(at("app/target/spotbugsXml.xml"))).toBe(true)
+  })
+
+  /** Keeps the file from being deleted: open in another program on Windows, in a read-only directory elsewhere. */
+  async function holdUndeletable(path: string): Promise<() => Promise<void>> {
+    if (process.platform !== "win32") {
+      chmodSync(dirname(path), 0o555)
+      return async () => chmodSync(dirname(path), 0o755)
+    }
+    const script = "$f = [IO.File]::Open($env:HELD_FILE, 'Open', 'Read', 'Read'); 'held'; [Console]::In.ReadLine() | Out-Null; $f.Close()"
+    const holder = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      env: { ...process.env, HELD_FILE: path },
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    })
+    await once(holder.stdout, "data")
+    return async () => {
+      holder.stdin.end("\n")
+      await once(holder, "exit")
+    }
+  }
+
+  // Root can delete from a read-only directory, so there is nothing to test.
+  it.skipIf(process.getuid?.() === 0)("leaves a report it cannot delete too old to pass for that of a whole build", async () => {
+    const report = at("app/target/checkstyle-result.xml")
+    const command = "./mvnw -q checkstyle:check"
+    writeFileSync(report, checkstyleXml({}))
+    const sinceMs = Date.now() - 60_000
+    expect(readFreshQualityReports(projectDir, command, sinceMs)).toEqual({ found: true, failures: [] })
+    const release = await holdUndeletable(report)
+    try {
+      mavenQualityReader.discardPartial?.(projectDir, new Map())
+
+      expect(existsSync(report)).toBe(true)
+      expect(readFreshQualityReports(projectDir, command, sinceMs)).toBeUndefined()
+    } finally {
+      await release()
+    }
+  }, 30_000)
 })
 
 describe("readFreshQualityReports", () => {
