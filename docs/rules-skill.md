@@ -56,6 +56,8 @@ You can accept them for now, so only new ones block the agent:
 
 When a rule needs ArchUnit, Checkstyle or PMD and your build does not run it, the skill says which rules it would cover. If you accept, it adds the tool to your `pom.xml` with only the rules you approved. That changes the build of your whole team, so look at it in review. SpotBugs is only recommended.
 
+In a project without any of them, `interlint init` finds nothing to check and writes nothing. The skill then adds the tools first and asks you to run `init` afterwards. It has to be installed already, by an `init` in another project.
+
 ## Several AGENTS.md, modules or projects
 
 Run the skill where `interlint.yaml` is. When it finds more than one `AGENTS.md` and you named none, it asks which ones to work with; you can choose several. The rules of the one at the root apply to everything, and those of any other only to its folder.

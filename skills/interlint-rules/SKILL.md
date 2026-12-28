@@ -39,7 +39,7 @@ Load it when the user wants the rules written in `AGENTS.md` checked by Interlin
 | Asks to run the tests with those options, without the linters | It is right. Leave it as text and suggest no change |
 | Leaves no trace in the files, or is a matter of judgement | Leave it as text and say why |
 
-No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`: ask the user to run `interlint init --agent <client>` first, where they open the agent, with `claude-code`, `codex`, `copilot` or `opencode`.
+No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`: ask the user to run `interlint init --agent <client>` first, where they open the agent, with `claude-code`, `codex`, `copilot` or `opencode`. `init` writes nothing when the build has no tool it knows. Then go on without `interlint.yaml`, and once step 7 has added the approved tools, ask the user to run it: it finds the new tools, and you add only the scripts.
 
 ## Execution Steps
 
