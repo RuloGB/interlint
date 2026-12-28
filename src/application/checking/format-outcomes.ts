@@ -28,6 +28,7 @@ export function formatOutcomes(outcomes: CheckOutcome[], first: readonly string[
       const failures = outcome.failures.map((failure) =>
         [`✗ ${outcome.check.name} · ${failure.title}`, "", ...violationLines(failure.violations)].join("\n"),
       )
+      if (outcome.incomplete) return [...failures, `✗ ${outcome.check.name} · ${NO_RESULT[outcome.check.report]}`]
       return outcome.check.report === "jacoco" ? [...failures, coverageHint(outcome.check)] : failures
     }
     if (outcome.status === "missing-dir") {

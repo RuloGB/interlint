@@ -105,7 +105,10 @@ export interface ProjectChange {
 }
 
 export interface ReportResult {
-  /** Whether the run wrote any report at all. */
+  /**
+   * Whether the run wrote a report of all it had to analyze. Without it, the failures are only those of the part it
+   * did analyze, if any.
+   */
   found: boolean
   failures: RuleFailure[]
   /**

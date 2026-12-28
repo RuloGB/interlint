@@ -39,7 +39,8 @@ import type {
 export type CheckOutcome = (
   /** `fromBuild` when it passed without running, on the reports of a build since the last change. */
   | { check: Check; durationMs: number; status: "passed"; fromBuild?: true }
-  | { check: Check; durationMs: number; status: "violations"; failures: RuleFailure[] }
+  /** `incomplete` when the tool left something out, so there may be more failures. */
+  | { check: Check; durationMs: number; status: "violations"; failures: RuleFailure[]; incomplete?: true }
   | { check: Check; durationMs: number; status: "failed"; command: string; exitCode: number; outputTail: string }
   | { check: Check; durationMs: number; status: "missing-dir" }
   | { check: Check; durationMs: number; status: "broken-build"; typesWithoutPackage: string[] }
@@ -455,19 +456,20 @@ function agentOutcomeOf(
   // A report that also lists what the build accepted leaves the decision to the exit code: its failures count only
   // when the command failed, and a zero exit passes even without a report, since the build may skip the plugin.
   const exitCodeDecides = reader.alsoListsAccepted === true
+  const incomplete = !found && !exitCodeDecides
   const all = failures.map((failure) => withPathsFromRoot(check, failure))
   const shown = onlyFiles === undefined ? all : inFiles(all, onlyFiles)
   if (shown.length > 0 && (exitCode !== 0 || !exitCodeDecides)) {
-    return { check, durationMs, status: "violations", failures: shown }
+    return { check, durationMs, status: "violations", failures: shown, ...(incomplete ? { incomplete } : {}) }
   }
   // At edit, failures all in files the edit did not change are not the edit's: task end reports them.
-  if (all.length > 0 && shown.length === 0) return { check, durationMs, status: "passed" }
+  if (all.length > 0 && shown.length === 0 && !incomplete) return { check, durationMs, status: "passed" }
   // A run that failed only on violations frozen in a broken store failed on the team's accepted debt, not the agent's.
   // A run that also failed for another reason, such as a module that does not compile, is still a failure.
   const onlyFrozen = all.length === 0 && otherFailure !== true && brokenStores?.some(({ hidden }) => hidden > 0)
   if (onlyFrozen) return { check, durationMs, status: "passed" }
   // Without a fresh report, a zero exit code may mean the tests were skipped, not that they passed.
-  if (exitCode !== 0 || (!found && !exitCodeDecides)) {
+  if (exitCode !== 0 || incomplete) {
     return { check, durationMs, status: "failed", command, exitCode, outputTail: tail(output) }
   }
   return { check, durationMs, status: "passed" }

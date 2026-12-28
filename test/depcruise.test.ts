@@ -197,6 +197,12 @@ describe("parseDepcruiseJson", () => {
     },
   )
 
+  it("keeps the violations of the files it did analyze when it left others out", () => {
+    const json = JSON.stringify(report([domainToInfra], { issues: ["missing-tsc-transpiler"] }))
+
+    expect(parseDepcruiseJson(json)).toMatchObject({ cruised: false, failures: [{ title: "domain-not-to-infrastructure" }] })
+  })
+
   it("tells a run that left out the imports of JSDoc, which only TypeScript reads, even with another compiler", () => {
     const issues = ["missing-tsc-transpiler"]
     const json = JSON.stringify(report([], { issues, readsTypescript: true, detectJSDocImports: true }))
@@ -352,6 +358,35 @@ describe("a depcruise check at edit", () => {
     const outcomes = await runEditChecks(dir, { checks: [depcruiseEdit] }, ["src/application/place-order.ts"], deps)
 
     expect(outcomes.map((outcome) => outcome.status)).toEqual(["passed"])
+  })
+
+  it("shows the violations of the edited file and that others were left out, without the TypeScript compiler", async () => {
+    const { deps } = depcruiseDeps({ exitCode: 0, report: report([domainToInfra], { issues: ["missing-tsc-transpiler"] }) })
+
+    const outcomes = await runEditChecks(dir, { checks: [depcruiseEdit] }, ["src/domain/order.ts"], deps)
+
+    expect(formatOutcomes(outcomes)).toBe(
+      [
+        "✗ depcruise · domain-not-to-infrastructure",
+        "",
+        "  src/domain/order.ts depends on src/infrastructure/order-repository.ts",
+        "    at src/domain/order.ts",
+        "",
+        "✗ depcruise · dependency-cruiser did not analyze every source: it found no module, or no TypeScript compiler it supports",
+        "",
+        "Fix these problems before continuing.",
+        "",
+      ].join("\n"),
+    )
+  })
+
+  it("fails without the TypeScript compiler, though the violations are all in files the edit did not change", async () => {
+    const { deps } = depcruiseDeps({ exitCode: 0, report: report([domainToInfra], { issues: ["missing-tsc-transpiler"] }) })
+
+    const outcomes = await runEditChecks(dir, { checks: [depcruiseEdit] }, ["src/application/place-order.ts"], deps)
+
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(["failed"])
+    expect(formatOutcomes(outcomes)).toContain("dependency-cruiser did not analyze every source")
   })
 
   it("shows a cycle after an edit of any of its modules, not only the one dependency-cruiser names", async () => {

@@ -18,6 +18,7 @@ const TYPESCRIPT = ".ts"
 export interface DepcruiseReport {
   /** Whether it analyzed the sources: some module, with the TypeScript compiler its configuration asks for. */
   cruised: boolean
+  /** Those of the sources it did analyze, even when it left others out. */
   failures: RuleFailure[]
 }
 
@@ -55,7 +56,7 @@ function snapshotDepcruiseReport(projectDir: string): ReportSnapshot {
   return new Map(left === undefined ? [] : [[path, left]])
 }
 
-/** Reads the report when the run wrote or rewrote it and analyzed the sources. */
+/** Reads the report when the run wrote or rewrote it. */
 function readDepcruiseReport(projectDir: string, before: ReportSnapshot): ReportResult {
   const path = reportPath(projectDir)
   const now = fingerprint(path)
@@ -67,7 +68,7 @@ function readDepcruiseReport(projectDir: string, before: ReportSnapshot): Report
     return { found: false, failures: [] }
   }
   const { cruised, failures } = parseDepcruiseJson(json)
-  return cruised ? { found: true, failures } : { found: false, failures: [] }
+  return { found: cruised, failures }
 }
 
 /**
@@ -92,7 +93,6 @@ export function parseDepcruiseJson(json: string): DepcruiseReport {
   }
   const summary = isRecord(report) ? report.summary : undefined
   if (!isRecord(summary) || !Array.isArray(summary.violations)) return { cruised: false, failures: [] }
-  if (summary.totalCruised === 0 || leavesSourcesOut(summary)) return { cruised: false, failures: [] }
   const comments = commentsOf(summary.ruleSetUsed)
   const byRule = new Map<string, RuleFailure>()
   for (const entry of summary.violations) {
@@ -107,7 +107,7 @@ export function parseDepcruiseJson(json: string): DepcruiseReport {
       byRule.set(name, { title: comment ? `${name}: ${comment}` : name, type: "architecture", violations: [violation] })
     }
   }
-  return { cruised: true, failures: [...byRule.values()] }
+  return { cruised: summary.totalCruised !== 0 && !leavesSourcesOut(summary), failures: [...byRule.values()] }
 }
 
 /**
