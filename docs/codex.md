@@ -8,7 +8,7 @@ Interlint works with Codex CLI, OpenAI's coding agent, through six hooks in the 
 interlint init --agent codex
 ```
 
-Besides `interlint.yaml` (see [Using Interlint](usage.md)), this writes `.codex/hooks.json`, which you commit:
+Besides `interlint.yaml`, when the project has a linter (see [Using Interlint](usage.md#interlint-init)), this writes `.codex/hooks.json`, which you commit:
 
 ```json
 {
@@ -74,4 +74,4 @@ Each check the hooks run is kept in your [metrics](usage.md#metrics) with `agent
 | Exit code | Meaning |
 |---|---|
 | 0 | The hook ran. When a check failed, stdout holds the answer: `hookSpecificOutput.additionalContext` with the failures for `post-edit`, or `"decision": "block"` with the failures as `reason` for `stop` and `subagent-stop`. Otherwise stdout holds a `systemMessage` for you, or nothing |
-| 1 | Interlint could not run, for example without `interlint.yaml`. The agent goes on |
+| 1 | Interlint could not run, for example with an `interlint.yaml` that is not valid. The agent goes on |

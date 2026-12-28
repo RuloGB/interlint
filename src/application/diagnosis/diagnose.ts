@@ -7,20 +7,13 @@ import {
   type ExecutableLookup,
   type ProtectedFiles,
 } from "../checking/ports.js"
-import { AGENTS, type Agent } from "../setup/init-project.js"
+import { AGENT_NAMES, AGENTS, type Agent } from "../setup/init-project.js"
 import { type AgentFiles, AgentSetupError, type ProjectFiles, type UserSkill } from "../setup/ports.js"
 
 /** The oldest Node major version Interlint runs on, as `package.json` declares it. */
 const MIN_NODE_MAJOR = 22
 
 /** The agents as their users know them. */
-const AGENT_NAMES: Record<Agent, string> = {
-  opencode: "OpenCode",
-  "claude-code": "Claude Code",
-  copilot: "GitHub Copilot",
-  codex: "Codex",
-}
-
 /** Whether the shell a check runs in finds the program `command` starts with, from `cwd`. */
 export type CommandLookup = (command: string, cwd: string) => boolean
 
@@ -161,7 +154,7 @@ function environmentFindings(deps: DoctorDeps, agentSetUp: boolean): Finding[] {
 function loadedConfig(projectDir: string, deps: DoctorDeps): { findings: Finding[]; value?: Config } {
   const file = deps.readFile(projectDir, deps.configFile)
   if (file === undefined) {
-    return { findings: [error(`${deps.configFile} not found`, "run `interlint init` to detect the checks and write it")] }
+    return { findings: [error(`${deps.configFile} not found`, `run \`interlint init --agent ${AGENTS.join("|")}\` and follow the next step it gives`)] }
   }
   // Suggesting init here would replace a file the team wrote.
   if (typeof file !== "string") return { findings: [unreadable(deps.configFile, file)] }

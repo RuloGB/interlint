@@ -16,8 +16,8 @@ import { lock } from "./lock-command.js"
 import { metrics } from "./metrics-command.js"
 
 const USAGE = `Usage:
-  interlint init [--agent opencode|claude-code|copilot|codex] [--force] [--cwd <dir>]
-      Detect the project's checks, write interlint.yaml and set up the agent
+  interlint init --agent opencode|claude-code|copilot|codex [--force] [--cwd <dir>]
+      Set up the agent and its interlint-rules skill, and write interlint.yaml with the checks it detects
   interlint check [--when task-end] [--changed] [--file <path>...] [--cwd <dir>]
       Run every check in interlint.yaml
   interlint check --when edit --file <path>... [--cwd <dir>]

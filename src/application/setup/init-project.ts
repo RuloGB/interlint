@@ -8,7 +8,6 @@ import type {
   MavenProject,
   NpmProject,
   NpmProjectScanner,
-  NpmScan,
   PlannedFile,
   ProjectFiles,
   ProjectScanner,
@@ -18,6 +17,13 @@ import type {
 
 export const AGENTS = ["opencode", "claude-code", "copilot", "codex"] as const
 export type Agent = (typeof AGENTS)[number]
+
+export const AGENT_NAMES: Record<Agent, string> = {
+  opencode: "OpenCode",
+  "claude-code": "Claude Code",
+  copilot: "GitHub Copilot",
+  codex: "Codex",
+}
 
 export interface InitDeps {
   scan: ProjectScanner
@@ -30,7 +36,7 @@ export interface InitDeps {
 }
 
 export interface InitRequest {
-  agent?: Agent
+  agent: Agent
   /** Replaces a different config file. */
   force: boolean
 }
@@ -39,47 +45,47 @@ export interface InitRequest {
 export type SkillResult = { label: string } & ({ status: "written" | "unchanged" } | { status: "failed"; failure: string })
 
 export type InitResult =
-  /** `npm` says whether npm projects were looked for, and the `package.json` files that could not be read. */
-  | { status: "nothing-to-check"; projects: ScannedProject[]; npm: Pick<NpmScan, "searched" | "unreadable"> }
-  /** Nothing was written: these files exist, differ, and may not be replaced. */
-  | { status: "conflicts"; paths: string[] }
+  /** No Maven project and no npm project with a linter was found, so nothing was written. */
+  | { status: "no-project"; unreadable: string[] }
   | {
       status: "written"
       projects: ScannedProject[]
+      /** Empty when no project has a linter Interlint knows: the `interlint-rules` skill can create the checks. */
       checks: Check[]
       written: string[]
       unchanged: string[]
-      /** The user's different config, left as it is while the agent's files were updated. */
+      /** The user's config, left as it is while the agent's files were updated. */
       kept: string[]
-      /** Absent without an agent. */
-      skill?: SkillResult
+      /** The `package.json` files that could not be read, next to a linter's configuration. */
+      unreadable: string[]
+      skill: SkillResult
       daemonOnPath: boolean
     }
 
 /**
  * Detects the checks of the project, or of each project below it, and writes them with the agent's files.
- * With an agent, a different config is kept and the agent's files are still written, so they can be updated
- * after the user edits the config.
+ * A different config is kept and the agent's files are still written, so they can be updated after the user edits it.
+ * Without a check to write, the agent's files and the skill are installed all the same and no config is written: the
+ * skill writes it with the checks it creates, and the agent's hooks do nothing until then.
  */
 export function initProject(projectDir: string, { agent, force }: InitRequest, deps: InitDeps): InitResult {
   const npm = deps.scanNpm(projectDir)
   const projects = scannedProjects(deps.scan(projectDir), npm.projects)
   const checks = projects.flatMap(checksOf)
-  if (checks.length === 0) {
-    return { status: "nothing-to-check", projects, npm: { searched: npm.searched, unreadable: npm.unreadable } }
+  // npm projects are looked for only without a pom.xml at the root, which the Maven scanner then gives alone.
+  if (checks.length === 0 && npm.searched && projects[0]?.dir === undefined) {
+    return { status: "no-project", unreadable: npm.unreadable }
   }
 
   const protectedFiles = [...new Set(projects.filter((project) => checksOf(project).length > 0).flatMap(protectedOf))]
   const content = deps.config.render({ checks, ...(protectedFiles.length === 0 ? {} : { protected: protectedFiles }) })
   const config: PlannedFile = { path: deps.config.path, content, replace: force }
-  const agentFiles = agent === undefined ? [] : deps.agents[agent](projectDir)
-  const keepConfig = agent !== undefined && deps.files.stateOf(projectDir, config) === "conflict"
-  const kept = keepConfig ? [config.path] : []
-  const files = keepConfig ? agentFiles : [config, ...agentFiles]
+  const agentFiles = deps.agents[agent](projectDir)
+  const configState = deps.files.stateOf(projectDir, config)
+  // Without a check to write, the config that is there, such as the skill's, is never replaced.
+  const keepConfig = checks.length === 0 ? configState !== "new" : configState === "conflict"
+  const files = keepConfig || checks.length === 0 ? agentFiles : [config, ...agentFiles]
   const states = files.map((file) => deps.files.stateOf(projectDir, file))
-  // No file is written while another one conflicts.
-  const conflicts = files.filter((_, index) => states[index] === "conflict").map((file) => file.path)
-  if (conflicts.length > 0) return { status: "conflicts", paths: conflicts }
   files.forEach((file, index) => {
     if (states[index] !== "unchanged") deps.files.write(projectDir, file)
   })
@@ -90,8 +96,9 @@ export function initProject(projectDir: string, { agent, force }: InitRequest, d
     checks,
     written: files.filter((_, index) => states[index] !== "unchanged").map((file) => file.path),
     unchanged: files.filter((_, index) => states[index] === "unchanged").map((file) => file.path),
-    kept,
-    ...(agent === undefined ? {} : { skill: installSkill(deps.skills[agent](), deps.files) }),
+    kept: keepConfig ? [config.path] : [],
+    unreadable: npm.unreadable,
+    skill: installSkill(deps.skills[agent](), deps.files),
     daemonOnPath: deps.hasExecutable(MAVEN_DAEMON),
   }
 }

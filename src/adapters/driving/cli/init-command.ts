@@ -1,7 +1,15 @@
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
-import { AGENTS, type Agent, type InitDeps, initProject, type SkillResult } from "../../../application/setup/init-project.js"
+import {
+  AGENT_NAMES,
+  AGENTS,
+  type Agent,
+  type InitDeps,
+  type InitResult,
+  initProject,
+  type SkillResult,
+} from "../../../application/setup/init-project.js"
 import { AgentSetupError, type MavenProject, type ScannedProject } from "../../../application/setup/ports.js"
 import {
   architectureCheck,
@@ -19,50 +27,70 @@ import {
   QUALITY_PLUGINS,
   type QualityPlugin,
   runnableClasses,
-  TEST_SOURCES,
 } from "../../../domain/project-facts.js"
 import { EXIT, type Io, UsageError } from "./cli-io.js"
 
 const QUALITY_TOOLS: Record<QualityPlugin, string> = { checkstyle: "Checkstyle", pmd: "PMD", spotbugs: "SpotBugs" }
-/** What `init` looks for besides Maven projects, said when it looked for one and found nothing at all. */
+/** What `init` looks for besides Maven projects, said when it found nothing at all. */
 const NO_NPM_PROJECT =
-  " No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either"
+  "No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either"
+
+/** Without an agent, `init` cannot tell where the hooks and the skill go. */
+const NO_AGENT = `init needs the agent you use. Run one of these:
+
+  interlint init --agent claude-code
+  interlint init --agent copilot
+  interlint init --agent codex
+  interlint init --agent opencode`
 
 export function init(args: string[], io: Io, deps: InitDeps): number {
   const { values } = parseInitArgs(args)
   const agent = values.agent
-  if (agent !== undefined && !(AGENTS as readonly string[]).includes(agent)) {
+  if (agent === undefined) throw new UsageError(NO_AGENT)
+  if (!(AGENTS as readonly string[]).includes(agent)) {
     throw new UsageError(`--agent must be ${AGENTS.slice(0, -1).join(", ")} or ${AGENTS.at(-1)} (got "${agent}")`)
   }
 
   const projectDir = resolve(io.cwd, values.cwd ?? ".")
   if (!existsSync(projectDir)) throw new UsageError(`${projectDir} does not exist`)
-  const result = initOrUsageError(projectDir, agent as Agent | undefined, values.force === true, deps)
+  const result = initOrUsageError(projectDir, agent as Agent, values.force === true, deps)
 
-  if (result.status === "nothing-to-check") {
-    const noNpmProject = noNpmProjectNote(result.npm)
-    // The root itself when it has a pom.xml, or else each Maven project of the workspace, in its own directory.
-    if (result.projects[0]?.dir === undefined) {
-      // npm projects are looked for only at a root without pom.xml, so there was no Maven build to speak of.
-      if (result.npm.searched) {
-        throw new UsageError(`nothing to check: no pom.xml was found here or up to three levels below.${noNpmProject} Nothing was written.`)
-      }
-      throw new UsageError(
-        `nothing to check: no file under ${TEST_SOURCES} contains @ArchTest, and the build in pom.xml has no maven-checkstyle-plugin, maven-pmd-plugin, spotbugs-maven-plugin or jacoco-maven-plugin check.${noNpmProject} Nothing was written.`,
-      )
-    }
+  if (result.status === "no-project") {
     throw new UsageError(
-      `nothing to check: no Maven project has a file under ${TEST_SOURCES} with @ArchTest, or maven-checkstyle-plugin, maven-pmd-plugin, a spotbugs-maven-plugin check or a jacoco-maven-plugin check in its build (found: ${result.projects.map(({ dir }) => dir).join(", ")}).${noNpmProject} Nothing was written.`,
+      `nothing to check: no pom.xml was found here or up to three levels below. ${noNpmProjectNote(result.unreadable)} Nothing was written.`,
     )
   }
-  if (result.status === "conflicts") {
-    const conflicts = result.paths
-    const [verb, adjective] = conflicts.length === 1 ? ["exists", "is"] : ["exist", "are"]
-    throw new UsageError(
-      `${conflicts.join(", ")} already ${verb} and ${adjective} different from what init would write; rerun with --force to replace ${conflicts.length === 1 ? "it" : "them"}`,
-    )
-  }
+  const detected = result.checks.length > 0
+  const hasChecks = detected || result.kept.length > 0
+  io.stdout(
+    [
+      ...(detected ? detectionLines(result) : hasChecks ? [] : NO_CHECKS),
+      ...(detected || result.unreadable.length === 0
+        ? []
+        : [`${notValidJson(result.unreadable)}, so Interlint could not look for a linter there.`, ""]),
+      ...section("Wrote:", result.written),
+      ...section("Unchanged:", result.unchanged),
+      ...section(
+        "Kept:",
+        result.kept.map((path) =>
+          detected
+            ? `${path} (differs from what init would write; rerun with --force to replace it)`
+            : `${path} (Interlint found no linter it knows to add to it)`,
+        ),
+      ),
+      ...skillLines(result.skill, hasChecks),
+      // The config is the one file init writes that is not the agent's: any other written file is Codex's hooks.
+      ...(agent === "codex" && result.written.some((path) => path !== deps.config.path) ? [CODEX_TRUST_NOTE, ""] : []),
+      ...(result.skill.status === "failed" ? [] : nextStep(AGENT_NAMES[agent as Agent], hasChecks)),
+    ].join("\n"),
+  )
+  return EXIT.passed
+}
 
+type Written = Extract<InitResult, { status: "written" }>
+
+/** The projects `init` found, what checks each has and when they run. */
+function detectionLines(result: Written): string[] {
   const { projects } = result
   const single = projects.length === 1 && projects[0]?.dir === undefined
   const maven = projects.filter((project): project is MavenProject => "facts" in project)
@@ -74,39 +102,54 @@ export function init(args: string[], io: Io, deps: InitDeps): number {
   const daemon = result.daemonOnPath
     ? `on the PATH, so ${groups.map(({ tools, every }) => `${subject(tools)} ${schedule(every)}`).join(", and ")}`
     : `not on the PATH, so ${subject(all)} at task end; install mvnd to run ${plural(all) ? "them" : "it"} ${groups.length === 1 ? schedule(groups[0]?.every) : "after edits"}`
-  const detected = single
+  const found = single
     ? ["Detected:", ...detectedLines(projects[0]!, "  ")]
     : [
         `Detected ${projects.length} ${maven.length === projects.length ? "Maven projects" : "projects"}:`,
         ...projects.flatMap((project) => [`  ${project.dir ?? "."}`, ...detectedLines(project, "    ")]),
       ]
-  io.stdout(
-    [
-      ...detected,
-      ...(result.checks.some((check) => check.when === "edit" && usesMaven(check.run)) ? [`  mvnd: ${daemon}`] : []),
-      "",
-      ...section("Wrote:", result.written),
-      ...section("Unchanged:", result.unchanged),
-      ...section(
-        "Kept:",
-        result.kept.map((path) => `${path} (differs from what init would write; rerun with --force to replace it)`),
-      ),
-      ...skillLines(result.skill),
-      // The config is the one file init writes that is not the agent's: any other written file is Codex's hooks.
-      ...(agent === "codex" && result.written.some((path) => path !== deps.config.path) ? ["", CODEX_TRUST_NOTE] : []),
-    ].join("\n"),
-  )
-  return EXIT.passed
+  return [
+    ...found,
+    ...(result.checks.some((check) => check.when === "edit" && usesMaven(check.run)) ? [`  mvnd: ${daemon}`] : []),
+    "",
+  ]
 }
 
+/** Said when the project has no linter Interlint knows, and no `interlint.yaml` either. */
+const NO_CHECKS = [
+  "No checks yet: Interlint found no linter it knows in this project.",
+  "The interlint-rules skill can create them from the rules in your AGENTS.md or CLAUDE.md.",
+  "",
+]
+
 /** Where the skill is, apart from the project's files since it is in the user's folder. */
-function skillLines(skill: SkillResult | undefined): string[] {
-  if (skill === undefined) return []
-  const text =
-    skill.status === "failed"
-      ? `${skill.label} could not be written: ${skill.failure}. The checks work without it.`
-      : `${skill.label} (${skill.status})`
-  return section("Skill, for all your projects:", [text])
+function skillLines(skill: SkillResult, hasChecks: boolean): string[] {
+  if (skill.status === "failed") {
+    const effect = hasChecks ? "The checks work without it." : "Correct it and run init again."
+    return section("Skill, for all your projects:", [`${skill.label} could not be written: ${skill.failure}. ${effect}`])
+  }
+  const title = skill.status === "written" ? "Skill installed" : "Skill already"
+  return section(`${title} on your computer, for all your projects:`, [skill.label])
+}
+
+/** What the user does after `init`, with the prompt to paste: the same for every agent but its name. */
+function nextStep(agentName: string, hasChecks: boolean): string[] {
+  return hasChecks
+    ? [
+        "Next step: some rules of your AGENTS.md or CLAUDE.md may have no check yet.",
+        `Open ${agentName} in this project and paste this prompt:`,
+        "",
+        "  Use the interlint-rules skill to find the rules in AGENTS.md or CLAUDE.md about",
+        "  the source code that no check covers, and turn them into checks.",
+        "",
+      ]
+    : [
+        `Next step: open ${agentName} in this project and paste this prompt:`,
+        "",
+        "  Use the interlint-rules skill to turn the rules in AGENTS.md or CLAUDE.md about",
+        "  the source code into checks, and set up Interlint in this project.",
+        "",
+      ]
 }
 
 /**
@@ -115,17 +158,16 @@ function skillLines(skill: SkillResult | undefined): string[] {
  */
 const CODEX_TRUST_NOTE = `Codex runs these hooks only once you trust them: open Codex in this project and approve Interlint's hooks in /hooks.`
 
-/**
- * That no npm project was found, with the `package.json` files that could not be read, since one of them may be
- * why. Nothing when none was looked for, as in a Maven project.
- */
-function noNpmProjectNote({ searched, unreadable }: { searched: boolean; unreadable: string[] }): string {
-  if (!searched) return ""
-  if (unreadable.length === 0) return `${NO_NPM_PROJECT}.`
-  return `${NO_NPM_PROJECT}: ${listOf(unreadable)} ${unreadable.length === 1 ? "is" : "are"} not valid JSON.`
+/** That no npm project was found, with the `package.json` files that could not be read, since one may be why. */
+function noNpmProjectNote(unreadable: string[]): string {
+  return unreadable.length === 0 ? `${NO_NPM_PROJECT}.` : `${NO_NPM_PROJECT}: ${notValidJson(unreadable)}.`
 }
 
-function initOrUsageError(projectDir: string, agent: Agent | undefined, force: boolean, deps: InitDeps) {
+function notValidJson(paths: string[]): string {
+  return `${listOf(paths)} ${paths.length === 1 ? "is" : "are"} not valid JSON`
+}
+
+function initOrUsageError(projectDir: string, agent: Agent, force: boolean, deps: InitDeps) {
   try {
     return initProject(projectDir, { agent, force }, deps)
   } catch (error) {

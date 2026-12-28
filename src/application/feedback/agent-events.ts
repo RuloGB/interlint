@@ -16,7 +16,7 @@ import {
   startSession,
   startTurn,
 } from "../checking/check-project.js"
-import { ConfigError } from "../checking/ports.js"
+import { ConfigError, MissingConfigError } from "../checking/ports.js"
 import { protectedAmong } from "../checking/protected-files.js"
 import type {
   AgentRef,
@@ -48,6 +48,22 @@ const NOTHING: CheckResult = { report: "", notice: "", passed: "", failed: [] }
 /** Whether the user paused Interlint in the session. A hook without a session is never paused. */
 function isPaused(session: string | undefined, deps: FeedbackDeps): boolean {
   return session !== undefined && session !== "" && deps.pauses.isPaused(session)
+}
+
+/**
+ * Whether the agent's hooks have anything to do in the project. Not before it has an `interlint.yaml`: `init` installs
+ * the hooks in a project without linters, and the `interlint-rules` skill writes the file with the checks it creates.
+ * A main `session` that kept the protected files had one, so there it is missing and the hook has to report it.
+ */
+export function isSetUp(projectDir: string, session: string | undefined, { loadConfig, protection }: CheckProjectDeps): boolean {
+  try {
+    loadConfig(projectDir)
+    return true
+  } catch (error) {
+    // One that is not valid is reported by the hook that reads it.
+    if (!(error instanceof MissingConfigError)) return true
+    return session !== undefined && session !== "" && protection?.baselines.read(projectDir, session) !== undefined
+  }
 }
 
 /** When the agent's session starts: keeps the protected files as they are, so its task end can tell what it changed. */

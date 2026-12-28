@@ -689,6 +689,8 @@ describe("interlint hook copilot pre-shell", () => {
   const POWERSHELL_EXE = "([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName)"
   const base64 = (text: string) => Buffer.from(text).toString("base64")
 
+  beforeEach(() => writeCheck("task-end", PASSING_XML))
+
   /** `interlint` on the PATH, as npm installs it: a `.cmd` shim on Windows, an executable script elsewhere. */
   function interlintOnPath() {
     const binDir = join(tempDir, "bin")

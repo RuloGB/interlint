@@ -2,6 +2,7 @@ import { resolve } from "node:path"
 import {
   afterEdit,
   type FeedbackDeps,
+  isSetUp,
   mainStop,
   sessionStart,
   subagentStart,
@@ -55,6 +56,9 @@ export async function codexHook(args: string[], io: Io, deps: FeedbackDeps): Pro
     // Codex sets no variable with the project's directory: it runs the hook in the session's working directory.
     const projectDir = resolve(io.cwd, input.cwd ?? ".")
     const context = contextOf(input)
+
+    // The user's marks pause the session also before it has checks.
+    if (event !== "user-prompt" && !isSetUp(projectDir, input.sessionId, deps.checking)) return CODEX_HOOK_EXIT.pass
 
     // Codex also starts it for each subagent, with the session's ID: the fingerprint is kept only once.
     if (event === "session-start") {

@@ -3,6 +3,7 @@ import {
   afterEdit,
   beforeEdit,
   type FeedbackDeps,
+  isSetUp,
   mainStop,
   sessionStart,
   type SubagentStopOutcome,
@@ -89,6 +90,9 @@ export async function copilotHook(args: string[], io: Io, deps: FeedbackDeps): P
     const input = parseCopilotHookInput(io.stdin ? await io.stdin() : "")
     const projectDir = resolve(io.cwd, plainPath(process.env.COPILOT_PROJECT_DIR || input.cwd || "."))
     const context = () => contextOf(input, deps)
+
+    // The user's marks pause the session also before it has checks.
+    if (event !== "user-prompt" && !isSetUp(projectDir, input.sessionId, deps.checking)) return COPILOT_HOOK_EXIT.pass
 
     if (event === "session-start") {
       sessionStart(projectDir, context(), deps)

@@ -20,11 +20,47 @@ interlint --version
 
 ## `interlint init`
 
-Run it in the root of your Maven or npm project, or of a workspace that holds several (see [Multi-module projects and workspaces](#multi-module-projects-and-workspaces)), with the agent you use (`opencode` or `claude-code`):
+Run it in the root of your Maven or npm project, or of a workspace that holds several (see [Multi-module projects and workspaces](#multi-module-projects-and-workspaces)), with the agent you use:
 
 ```bash
-interlint init --agent opencode
+interlint init --agent claude-code   # or: --agent copilot, --agent codex, --agent opencode
 ```
+
+`--agent` is required: without it, `init` writes nothing and exits with 2. It does three things:
+
+1. **It sets up the agent** in the project, with its hooks or its plugin. See [Claude Code](claude-code.md), [GitHub Copilot](copilot.md), [Codex](codex.md) and [OpenCode](opencode.md).
+2. **It installs the [`interlint-rules` skill](rules-skill.md)** on your computer, for all your projects: in `~/.claude/skills/` for Claude Code and in `~/.agents/skills/` for the others. It is the only thing `init` writes outside the project.
+3. **It writes `interlint.yaml`** with the checks it finds. In a project without linters there is none to write: see [A project without linters](#a-project-without-linters).
+
+It ends with the next step: a prompt to paste in your agent, so the skill turns the rules of your `AGENTS.md` or `CLAUDE.md` that nothing checks into checks.
+
+### A project without linters
+
+A Maven project may have its rules written in `AGENTS.md` or `CLAUDE.md` and no tool that checks them. `init` then sets up the agent, installs the skill and tells you what to do:
+
+```text
+No checks yet: Interlint found no linter it knows in this project.
+The interlint-rules skill can create them from the rules in your AGENTS.md or CLAUDE.md.
+
+Wrote:
+  .codex/hooks.json
+
+Skill installed on your computer, for all your projects:
+  ~/.agents/skills/interlint-rules
+
+Codex runs these hooks only once you trust them: open Codex in this project and approve Interlint's hooks in /hooks.
+
+Next step: open Codex in this project and paste this prompt:
+
+  Use the interlint-rules skill to turn the rules in AGENTS.md or CLAUDE.md about
+  the source code into checks, and set up Interlint in this project.
+```
+
+The skill adds the tools you accept, writes the checks you approve and creates `interlint.yaml`. You do not run `init` again. See [Turn the rules of AGENTS.md into checks](rules-skill.md).
+
+Until `interlint.yaml` exists, the agent's hooks do nothing and say nothing. If it goes away in the middle of a session that started with it, they report it.
+
+### The checks it finds
 
 `init` looks for the test classes under `src/test/java` that use `@ArchTest`, for `maven-checkstyle-plugin` and `maven-pmd-plugin` in the build of `pom.xml`, and for an execution of `spotbugs-maven-plugin` or `jacoco-maven-plugin` that runs its `check` goal. It writes an `interlint.yaml` with one check for each thing it finds:
 
@@ -51,7 +87,7 @@ checks:
 
 - The checks use the project's Maven: `./mvnw` when the project has the Maven Wrapper, `mvn` otherwise. The file is the same on every machine, so commit it.
 - Every check runs after edits when `mvnd` is on the `PATH`, and at task end without it (see [After each edit](#after-each-edit)). `checkstyle` checks only the changed files, so it runs after each edit. `architecture` and `pmd` run after 5 edited files or 200 written lines, whichever comes first, with [`every: 5` and `lines: 200`](#every-n-files-or-lines): ArchUnit builds the project and PMD analyses all of it, which in a large project takes tens of seconds. A few small edits, such as a log line in three files, wait for task end. `init` says which applies on yours. To run them after each edit, remove `every` and `lines`; to wait only for written lines, whatever the number of files, remove `every`; to wait for more, raise them; to leave them to task end, set their `when` to `task-end`.
-- It never replaces a different `interlint.yaml` unless you pass `--force`. Without `--agent` it then writes nothing and exits with 2. With `--agent` it keeps your `interlint.yaml`, lists it under `Kept:`, and still writes or updates the agent's files, so you can update them after editing the config. Running it again on an unchanged project changes nothing.
+- It never replaces a different `interlint.yaml` unless you pass `--force`. It keeps yours, lists it under `Kept:`, and still writes or updates the agent's files, so you can update them after editing the config. When it finds no linter it knows, it keeps yours even with `--force`. Running it again on an unchanged project changes nothing.
 - The `architecture` check runs only the `@ArchTest` classes. `checkstyle`, `pmd` and `spotbugs` run the project's own `check` goals, each in its own Maven call: in one call, a failing goal stops the ones after it. `pmd` and `spotbugs` compile first: PMD resolves types from the compiled classes, and SpotBugs analyses them. See [Checkstyle and PMD](#checkstyle-and-pmd) and [SpotBugs](#spotbugs).
 - Each check skips the plugins the other checks run (`-Dcheckstyle.skip`, `-Dpmd.skip`, `-Dspotbugs.skip`), so a failure shows in one check only. Without that, a build that binds `checkstyle:check` to an early phase such as `validate` would stop `test` and `compile` before ArchUnit, PMD or SpotBugs run, and show Checkstyle's failures under their names. A check skips only the plugins the build has: without Checkstyle, PMD or SpotBugs in the build, the `architecture` check has no `-D…skip`.
 - When the build runs a plugin's `check` goal in an `<execution>`, the check names that execution, as in `checkstyle:check@style`, so the configuration inside it applies: called plainly, Maven runs the goal with the plugin's defaults. An execution without `<id>` is `default`; one turned off with `<phase>none</phase>` is left out.
@@ -63,13 +99,8 @@ checks:
 - In an npm project with ESLint, it writes an `eslint` check that runs after each edit. See [ESLint](#eslint).
 - In an npm project with dependency-cruiser, it writes a `depcruise` check that runs after each edit. See [dependency-cruiser](#dependency-cruiser).
 - It lists the files that define your rules under `protected:`: the `@ArchTest` classes, the rule files the build's Checkstyle, PMD and SpotBugs settings name (`configLocation`, `suppressionsLocation`, `ruleset`, `excludeFilterFile`, `includeFilterFile`) when the project holds them (a path may start with `${project.basedir}`, `${maven.multiModuleProjectDirectory}` or `${session.executionRootDirectory}`; one with any other property is left out), and the ESLint and dependency-cruiser configuration. `pom.xml` and `package.json` stay out. See [Protected files](#protected-files).
-- With no `@ArchTest` classes, no Checkstyle or PMD plugin, no SpotBugs or JaCoCo `check` goal and no npm project with ESLint or dependency-cruiser it says so, writes nothing and exits with 2.
-- `--agent opencode` also copies the OpenCode plugin. See [OpenCode](opencode.md).
-- `--agent claude-code` also adds Interlint's hooks to `.claude/settings.json`. See [Claude Code](claude-code.md).
-- `--agent copilot` also writes Interlint's hooks to `.github/hooks/interlint.json`. See [GitHub Copilot](copilot.md).
-- `--agent codex` also adds Interlint's hooks to `.codex/hooks.json`, and reminds you to trust them in Codex. See [Codex](codex.md).
-- With `--agent`, it also installs the [`interlint-rules` skill](rules-skill.md) in your user's skills folder: `~/.claude/skills/` for Claude Code and `~/.agents/skills/` for the others. It is the only thing `init` writes outside the project.
-- At the end it prints what it detected and which files it wrote, left unchanged or kept. `--cwd <dir>` runs it on another directory.
+- Without a Maven project, or an npm project with ESLint or dependency-cruiser, it says so, writes nothing and exits with 2.
+- It prints what it detected and which files it wrote, left unchanged or kept. `--cwd <dir>` runs it on another directory.
 
 The generated file is yours: edit it to change `when` or the command.
 
@@ -311,7 +342,7 @@ Fix these problems before continuing.
 - After an edit, ESLint checks the whole project, and still shows only the failures of the edited files, when the command does not end with ` .` (such as `npm run lint -- …`), when it is more than one program (`&&`, `|`, `>`…), when more than 50 files are pending, or when a path has characters other than ASCII letters, digits, `_`, `.`, `-`, `/`, `@` and `+` (such as `[id].tsx`). When another file then has errors, a warning in the edited file that fails `--max-warnings` shows at task end, not after the edit.
 - With the older configuration (`.eslintrc*`), `init` writes no check. Write it yourself, and name the extensions as that ESLint needs: `npx --no -- eslint --ext .ts -f json -o node_modules/.cache/interlint/eslint.json .`
 - `init` looks for npm projects with ESLint in the root and, when the root is not one, up to three levels below it, skipping `node_modules`, `dist`, `build` and `coverage`. In a monorepo whose root has ESLint it writes one check for the root and does not look for a configuration in each package: add those checks yourself, each with its `dir`.
-- A `package.json` that is not valid JSON next to an ESLint configuration is not a project for `init`. When it then finds nothing to check, it names that file.
+- A `package.json` that is not valid JSON next to an ESLint configuration is not a project for `init`. When it then finds no linter, it names that file.
 - Not checked yet on npm projects: `tsc` and coverage.
 
 ## dependency-cruiser

@@ -167,7 +167,9 @@ describe("interlint hook claude-code post-edit", () => {
     expect(JSON.parse((await hook("post-edit", postToolUse(JAVA_FILE()), stateDir)).stdout).decision).toBe("block")
   })
 
-  it("exits 1, which Claude Code does not treat as a block, when there is no interlint.yaml", async () => {
+  it("exits 1, which Claude Code does not treat as a block, when interlint.yaml is not valid", async () => {
+    writeFileSync(join(projectDir, "interlint.yaml"), "checks: []\n")
+
     const { exitCode, stderr } = await hook("post-edit", postToolUse(JAVA_FILE()))
 
     expect(exitCode).toBe(1)
@@ -317,6 +319,8 @@ describe("interlint hook claude-code stop", () => {
   })
 
   it("exits 1, so the task can end, when the checks cannot run", async () => {
+    writeFileSync(join(projectDir, "interlint.yaml"), "checks: []\n")
+
     const { exitCode, stderr } = await hook("stop", stopInput(false))
 
     expect(exitCode).toBe(1)

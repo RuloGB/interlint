@@ -9,10 +9,13 @@ import type { RuleFailure } from "../../domain/violation.js"
  */
 export type MetricsSink = (projectDir: string, metrics: CheckMetric[]) => void
 
-/** Reads the project's `interlint.yaml`. Throws `ConfigError` when it is missing or invalid. */
+/** Reads the project's `interlint.yaml`. Throws `ConfigError` when it is invalid, and `MissingConfigError` without one. */
 export type ConfigSource = (projectDir: string) => Config
 
 export class ConfigError extends Error {}
+
+/** There is no `interlint.yaml`. */
+export class MissingConfigError extends ConfigError {}
 
 export interface CommandResult {
   exitCode: number
