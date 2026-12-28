@@ -169,7 +169,8 @@ const UNATTACHED_SCRIPT = [
   `Write-Output '${STARTED}'`,
   // PowerShell gives the exit code only of a process whose handle it opened while the process ran.
   "$null = $process.Handle",
-  "Wait-Process -InputObject $process",
+  // `Wait-Process` fails when the process has already ended.
+  "$process.WaitForExit()",
   // `exit $null` would be a success.
   "if ($null -eq $process.ExitCode) { throw 'Interlint could not read the exit code of the command' }",
   "exit $process.ExitCode",
