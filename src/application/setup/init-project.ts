@@ -18,6 +18,7 @@ import type {
 export const AGENTS = ["opencode", "claude-code", "copilot", "codex"] as const
 export type Agent = (typeof AGENTS)[number]
 
+/** The agents as their users know them. */
 export const AGENT_NAMES: Record<Agent, string> = {
   opencode: "OpenCode",
   "claude-code": "Claude Code",

@@ -102,6 +102,21 @@ describe("a project without interlint.yaml", () => {
 })
 
 describe("the checks created in the middle of a session", () => {
+  it.each(Object.keys(INPUTS))("%s: do not run when the user paused the session before they were there", async (agent) => {
+    await run(["hook", agent, "session-start"], INPUTS[agent]!())
+    const paused = await run(["hook", agent, "user-prompt"], { ...INPUTS[agent]!(), prompt: "interlint: pause" })
+    expect(`${paused.stdout}${paused.stderr}`).toContain("paused")
+    writeConfig(FAILING)
+    mkdirSync(join(projectDir, "src", "main", "java"), { recursive: true })
+    writeFileSync(order(), "class Order {}\n")
+    await run(["hook", agent, "post-edit"], INPUTS[agent]!())
+
+    const { exitCode, stdout, stderr } = await run(["hook", agent, "stop"], INPUTS[agent]!())
+
+    expect(exitCode).toBe(0)
+    expect(`${stdout}${stderr}`).not.toContain("rules")
+  })
+
   it.each(Object.keys(INPUTS))("%s: run from then on, and interlint.yaml is not a change to approve", async (agent) => {
     await run(["hook", agent, "session-start"], INPUTS[agent]!())
     writeConfig(FAILING)

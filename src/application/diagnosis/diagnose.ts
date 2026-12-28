@@ -13,7 +13,6 @@ import { type AgentFiles, AgentSetupError, type ProjectFiles, type UserSkill } f
 /** The oldest Node major version Interlint runs on, as `package.json` declares it. */
 const MIN_NODE_MAJOR = 22
 
-/** The agents as their users know them. */
 /** Whether the shell a check runs in finds the program `command` starts with, from `cwd`. */
 export type CommandLookup = (command: string, cwd: string) => boolean
 
