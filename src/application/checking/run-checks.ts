@@ -366,15 +366,23 @@ async function runInOrder(
     const onlyFiles = EDIT_SHOWS_CHANGED_FILES_ONLY[check.report] ? edited : undefined
     // Interlint cannot limit a team command itself: the command gets the files and may do it.
     const given = check.report === "exit-code" ? files : undefined
-    outcomes.push(await runCheck(projectDir, check, scoped, deps, onlyFiles, given))
+    outcomes.push(await runCheck(projectDir, check, scoped, deps, { onlyFiles, given, limited: scoped !== command }))
   }
   return outcomes
 }
 
+/** What is particular to running a check for an edit. */
+interface EditRun {
+  /** Relative to the project: only the failures in these files are shown. */
+  onlyFiles?: string[]
+  /** Relative to the check's directory: the edited files its command gets. */
+  given?: string[]
+  /** Whether its command checks only the edited files, so its reports say nothing of the others. */
+  limited?: boolean
+}
+
 /**
  * Runs one check in its own directory. Its reports are read there, and their paths given from `projectDir`.
- * With `onlyFiles`, relative to `projectDir`, only the failures in those files are shown. `given`, relative to the
- * check's directory, are the edited files its command gets.
  *
  * A Maven check first removes the classes an IDE compiled with errors, so Maven compiles them again. An IDE that
  * builds automatically can still write some while the check runs: when the check fails and such classes appeared,
@@ -385,18 +393,17 @@ async function runCheck(
   check: Check,
   command: string,
   deps: CheckDeps,
-  onlyFiles?: string[],
-  given?: string[],
+  edit: EditRun = {},
 ): Promise<CheckOutcome> {
   const checkDir = checkDirOf(projectDir, check)
   const maven = usesMaven(command)
   if (maven) deps.removeBrokenClasses(checkDir)
-  const first = await attempt(checkDir, check, command, deps, given)
+  const first = await attempt(checkDir, check, command, deps, edit)
   const failed = first.exitCode !== 0 || first.typesWithoutPackage !== undefined
   const retry = maven && failed && deps.removeBrokenClasses(checkDir).length > 0
-  const result = retry ? await attempt(checkDir, check, command, deps, given) : first
+  const result = retry ? await attempt(checkDir, check, command, deps, edit) : first
   if (retry) result.durationMs += first.durationMs
-  return outcomeOf(check, command, deps.readers[check.report], result, onlyFiles)
+  return outcomeOf(check, command, deps.readers[check.report], result, edit.onlyFiles)
 }
 
 interface Attempt extends CommandResult, ReportResult {
@@ -408,7 +415,7 @@ async function attempt(
   check: Check,
   command: string,
   { run, readers }: CheckDeps,
-  given?: string[],
+  { given, limited }: EditRun,
 ): Promise<Attempt> {
   const reader = readers[check.report]
   const before = reader.snapshot(checkDir)
@@ -416,6 +423,8 @@ async function attempt(
   const ran = await run(command, checkDir, given)
   const durationMs = Math.round(performance.now() - startedAt)
   const read = reader.read(checkDir, before, ran.output, ran, command)
+  // Task end would take a report of the edited files alone for that of a whole build, and pass the other files.
+  if (limited) reader.discardPartial?.(checkDir, before)
   // A command that always exits 0 failed when its output says so: it then counts as having exited with 1.
   const exitCode = read.failed === true && ran.exitCode === 0 ? 1 : ran.exitCode
   return { exitCode, output: ran.output, durationMs, ...read }

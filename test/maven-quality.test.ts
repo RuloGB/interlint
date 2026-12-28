@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -346,6 +346,52 @@ describe("readQualityReports", () => {
 
   it("is the reader of a report that also lists what the build accepted", () => {
     expect(mavenQualityReader.alsoListsAccepted).toBe(true)
+  })
+})
+
+describe("mavenQualityReader.discardPartial", () => {
+  let projectDir: string
+
+  beforeEach(() => {
+    projectDir = mkdtempSync(join(tmpdir(), "interlint-partial-maven-"))
+    writeFileSync(join(projectDir, "pom.xml"), "<project><modules><module>app</module><module>domain</module></modules></project>")
+    for (const module of ["app", "domain"]) {
+      mkdirSync(join(projectDir, module, "target"), { recursive: true })
+      writeFileSync(join(projectDir, module, "pom.xml"), "<project/>")
+    }
+  })
+
+  afterEach(() => {
+    rmSync(projectDir, { recursive: true, force: true })
+  })
+
+  const at = (path: string) => join(projectDir, path)
+
+  it("removes the Checkstyle reports written since the snapshot, in every module, and keeps the others", () => {
+    writeFileSync(at("app/target/checkstyle-result.xml"), "old")
+    writeFileSync(at("domain/target/checkstyle-result.xml"), "old")
+    const before = snapshotQualityReports(projectDir)
+    writeFileSync(at("app/target/checkstyle-result.xml"), checkstyleXml({}))
+    mkdirSync(at("target"))
+    writeFileSync(at("target/checkstyle-result.xml"), checkstyleXml({}))
+
+    mavenQualityReader.discardPartial?.(projectDir, before)
+
+    expect(existsSync(at("app/target/checkstyle-result.xml"))).toBe(false)
+    expect(existsSync(at("target/checkstyle-result.xml"))).toBe(false)
+    expect(existsSync(at("domain/target/checkstyle-result.xml"))).toBe(true)
+  })
+
+  it("keeps the PMD and SpotBugs reports of the same run, since an edit never limits them", () => {
+    writeFileSync(at("app/target/checkstyle-result.xml"), checkstyleXml({}))
+    writeFileSync(at("app/target/pmd.xml"), pmdXml({}))
+    writeFileSync(at("app/target/spotbugsXml.xml"), "<BugCollection></BugCollection>")
+
+    mavenQualityReader.discardPartial?.(projectDir, new Map())
+
+    expect(existsSync(at("app/target/checkstyle-result.xml"))).toBe(false)
+    expect(existsSync(at("app/target/pmd.xml"))).toBe(true)
+    expect(existsSync(at("app/target/spotbugsXml.xml"))).toBe(true)
   })
 })
 
