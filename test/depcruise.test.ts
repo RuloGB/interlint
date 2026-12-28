@@ -408,6 +408,16 @@ describe("a depcruise check at edit", () => {
     )
   })
 
+  it("says which compiler is missing when the command also fails, as one that does more than run dependency-cruiser", async () => {
+    const { deps } = depcruiseDeps({ exitCode: 2, report: report([domainToInfra], withoutTypescript) })
+
+    const outcomes = await runEditChecks(dir, { checks: [depcruiseEdit] }, ["src/application/place-order.ts"], deps)
+
+    expect(formatOutcomes(outcomes)).toContain(
+      "✗ depcruise · the command failed (exit code 2) and dependency-cruiser did not analyze every source: its configuration asks for TypeScript (tsPreCompilationDeps)",
+    )
+  })
+
   it("shows a cycle after an edit of any of its modules, not only the one dependency-cruiser names", async () => {
     const cycle: Violation = {
       type: "cycle",

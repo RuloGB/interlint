@@ -60,7 +60,7 @@ export function formatOutcomes(outcomes: CheckOutcome[], first: readonly string[
             ? `✗ ${outcome.check.name} · the command exited 0 but ${outcome.incomplete ?? NO_RESULT[outcome.check.report]}`
             : outcome.check.report === "exit-code"
               ? `✗ ${outcome.check.name} · the command did not run: it was not found or could not start (exit code ${outcome.exitCode})`
-              : `✗ ${outcome.check.name} · the command failed (exit code ${outcome.exitCode}) and left no ${tool} failures`,
+              : `✗ ${outcome.check.name} · the command failed (exit code ${outcome.exitCode}) and ${outcome.incomplete ?? `left no ${tool} failures`}`,
           "",
           `  Command: ${outcome.command}`,
           "  Last lines of its output:",
