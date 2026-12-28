@@ -1,4 +1,4 @@
-import { type Dirent, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
+import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { ReportReader, ReportResult, ReportSnapshot } from "../../../application/checking/ports.js"
 import { DEPCRUISE_REPORT } from "../../../domain/depcruise-command.js"
@@ -6,24 +6,17 @@ import type { RuleFailure, Violation } from "../../../domain/violation.js"
 
 /** The severity of a violation the project does not accept. `warn`, `info` and `ignore` are accepted. */
 const ERROR = "error"
+const MISSING_TSC = "missing-tsc-transpiler"
 /**
  * The issues dependency-cruiser gives when the configuration asks for a compiler that is missing or not supported, such
  * as TypeScript 7.0. Which one depends on the options that ask for it, such as `tsPreCompilationDeps` or `tsConfig`.
  */
-const MISSING_TYPESCRIPT: ReadonlySet<unknown> = new Set([
-  "missing-tsc-transpiler",
-  "missing-typescript-transpiler",
-  "missing-swc-transpiler",
-])
+const MISSING_COMPILERS: ReadonlySet<unknown> = new Set([MISSING_TSC, "missing-typescript-transpiler", "missing-swc-transpiler"])
 const TYPESCRIPT = ".ts"
-/** A TypeScript source. A declaration file has no code of the project to analyze. */
-const TYPESCRIPT_SOURCE = /(?<!\.d)\.[cm]?tsx?$/
-/** Directories without sources of the project. Other hidden ones count: dependency-cruiser analyzes them too. */
-const NOT_SOURCE_DIRS: ReadonlySet<string> = new Set(["node_modules", ".git"])
 
 /** What dependency-cruiser's report holds for the check. */
 export interface DepcruiseReport {
-  /** Whether it analyzed the sources: some module, and the TypeScript ones with a TypeScript compiler it supports. */
+  /** Whether it analyzed the sources: some module, with the TypeScript compiler its configuration asks for. */
   cruised: boolean
   failures: RuleFailure[]
 }
@@ -73,33 +66,8 @@ function readDepcruiseReport(projectDir: string, before: ReportSnapshot): Report
   } catch {
     return { found: false, failures: [] }
   }
-  const { cruised, failures } = parseDepcruiseJson(json, () => mayHaveTypescript(projectDir))
+  const { cruised, failures } = parseDepcruiseJson(json)
   return cruised ? { found: true, failures } : { found: false, failures: [] }
-}
-
-/**
- * Whether the project may have TypeScript sources of its own. Looked for only when dependency-cruiser could not read
- * them. A directory that cannot be read counts as having them: a check must not pass on sources nobody analyzed.
- */
-function mayHaveTypescript(dir: string, visited = new Set<string>()): boolean {
-  try {
-    const real = realpathSync(dir)
-    if (visited.has(real)) return false
-    visited.add(real)
-    const entries = readdirSync(dir, { withFileTypes: true })
-    return (
-      entries.some((entry) => !entry.isDirectory() && TYPESCRIPT_SOURCE.test(entry.name)) ||
-      entries.some((entry) => !NOT_SOURCE_DIRS.has(entry.name) && leadsToDirectory(dir, entry) && mayHaveTypescript(join(dir, entry.name), visited))
-    )
-  } catch {
-    return true
-  }
-}
-
-/** Whether it is a directory or a link to one, which dependency-cruiser follows. A broken link leads nowhere. */
-function leadsToDirectory(dir: string, entry: Dirent): boolean {
-  if (!entry.isSymbolicLink()) return entry.isDirectory()
-  return statSync(join(dir, entry.name), { throwIfNoEntry: false })?.isDirectory() ?? false
 }
 
 /**
@@ -114,9 +82,8 @@ export const depcruiseReader: ReportReader = {
 /**
  * The `error` violations of dependency-cruiser's JSON report grouped by rule, in the order they first appear. Each is
  * given at its source module, the file that holds the import. A report that is not dependency-cruiser's gives nothing.
- * `mayHaveTypescriptSources` is asked only when dependency-cruiser could not read them.
  */
-export function parseDepcruiseJson(json: string, mayHaveTypescriptSources: () => boolean = () => true): DepcruiseReport {
+export function parseDepcruiseJson(json: string): DepcruiseReport {
   let report: unknown
   try {
     report = JSON.parse(json)
@@ -125,8 +92,7 @@ export function parseDepcruiseJson(json: string, mayHaveTypescriptSources: () =>
   }
   const summary = isRecord(report) ? report.summary : undefined
   if (!isRecord(summary) || !Array.isArray(summary.violations)) return { cruised: false, failures: [] }
-  if (summary.totalCruised === 0) return { cruised: false, failures: [] }
-  if (missesTypescript(summary.environment) && mayHaveTypescriptSources()) return { cruised: false, failures: [] }
+  if (summary.totalCruised === 0 || leavesSourcesOut(summary)) return { cruised: false, failures: [] }
   const comments = commentsOf(summary.ruleSetUsed)
   const byRule = new Map<string, RuleFailure>()
   for (const entry of summary.violations) {
@@ -145,12 +111,17 @@ export function parseDepcruiseJson(json: string, mayHaveTypescriptSources: () =>
 }
 
 /**
- * Whether it could not read TypeScript sources: it leaves them out, and exits 0 without their violations. The issue
- * alone does not tell, since another compiler, such as swc in place of TypeScript, may have read them.
+ * Whether it may have left out sources or imports, and exited 0 without their violations, because the compiler its
+ * configuration asks for is missing. That includes a project with only JavaScript: the report does not say what was left
+ * out. The issue alone does not tell, since another compiler, such as swc in place of TypeScript, may have read the
+ * TypeScript sources. The imports of JSDoc are the exception: only TypeScript reads them.
  */
-function missesTypescript(environment: unknown): boolean {
+function leavesSourcesOut({ environment, optionsUsed }: Record<string, unknown>): boolean {
   if (!isRecord(environment) || !Array.isArray(environment.issues)) return false
-  return environment.issues.some((issue: unknown) => isRecord(issue) && MISSING_TYPESCRIPT.has(issue.name)) && !readsTypescript(environment)
+  const issues = environment.issues.map((issue: unknown) => (isRecord(issue) ? issue.name : undefined))
+  if (!issues.some((name) => MISSING_COMPILERS.has(name))) return false
+  const missesJsdoc = isRecord(optionsUsed) && optionsUsed.detectJSDocImports === true && issues.includes(MISSING_TSC)
+  return missesJsdoc || !readsTypescript(environment)
 }
 
 function readsTypescript({ extensionsFound }: Record<string, unknown>): boolean {
