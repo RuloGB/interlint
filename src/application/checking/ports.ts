@@ -105,12 +105,14 @@ export interface ProjectChange {
 }
 
 export interface ReportResult {
-  /**
-   * Whether the run wrote a report of all it had to analyze. Without it, the failures are only those of the part it
-   * did analyze, if any.
-   */
+  /** Whether the run wrote any report at all. */
   found: boolean
   failures: RuleFailure[]
+  /**
+   * What the tool left out and why, as the output says it. Present only when it did not analyze everything: the
+   * failures are then those of the part it did, and none does not mean the project has none.
+   */
+  incomplete?: string
   /**
    * Types the failures name without a package, present only when there are some. javac never compiles a class like
    * that, so the classes the report was made from are broken and its failures cannot be trusted.

@@ -39,9 +39,9 @@ import type {
 export type CheckOutcome = (
   /** `fromBuild` when it passed without running, on the reports of a build since the last change. */
   | { check: Check; durationMs: number; status: "passed"; fromBuild?: true }
-  /** `incomplete` when the tool left something out, so there may be more failures. */
-  | { check: Check; durationMs: number; status: "violations"; failures: RuleFailure[]; incomplete?: true }
-  | { check: Check; durationMs: number; status: "failed"; command: string; exitCode: number; outputTail: string }
+  /** `incomplete` as in `ReportResult`, here and in a failed one: there may be more failures. */
+  | { check: Check; durationMs: number; status: "violations"; failures: RuleFailure[]; incomplete?: string }
+  | { check: Check; durationMs: number; status: "failed"; command: string; exitCode: number; outputTail: string; incomplete?: string }
   | { check: Check; durationMs: number; status: "missing-dir" }
   | { check: Check; durationMs: number; status: "broken-build"; typesWithoutPackage: string[] }
 ) & {
@@ -157,6 +157,7 @@ function passedInLastBuild(
     result !== undefined &&
     result.found &&
     result.failures.length === 0 &&
+    result.incomplete === undefined &&
     result.typesWithoutPackage === undefined &&
     result.brokenStores === undefined &&
     result.otherFailure !== true
@@ -185,8 +186,8 @@ async function passedOnRecheck(
     const startedAt = performance.now()
     const ran = await deps.run(command, dir)
     const { exitCode, output } = ran
-    const { found, failures, otherFailure } = reader.read(dir, new Map(), output, ran, command)
-    if (exitCode === 0 && found && failures.length === 0 && otherFailure !== true) {
+    const { found, failures, incomplete, otherFailure } = reader.read(dir, new Map(), output, ran, command)
+    if (exitCode === 0 && found && failures.length === 0 && incomplete === undefined && otherFailure !== true) {
       passed.set(check, Math.round(performance.now() - startedAt))
     }
   }
@@ -447,7 +448,7 @@ function agentOutcomeOf(
   check: Check,
   command: string,
   reader: ReportReader,
-  { exitCode, output, durationMs, found, failures, typesWithoutPackage, brokenStores, otherFailure }: Attempt,
+  { exitCode, output, durationMs, found, failures, incomplete, typesWithoutPackage, brokenStores, otherFailure }: Attempt,
   onlyFiles?: string[],
 ): CheckOutcome {
   // Violations read from broken classes are not the agent's: showing them would send it to fix code that is fine.
@@ -456,21 +457,21 @@ function agentOutcomeOf(
   // A report that also lists what the build accepted leaves the decision to the exit code: its failures count only
   // when the command failed, and a zero exit passes even without a report, since the build may skip the plugin.
   const exitCodeDecides = reader.alsoListsAccepted === true
-  const incomplete = !found && !exitCodeDecides
+  const leftOut = incomplete === undefined ? {} : { incomplete }
   const all = failures.map((failure) => withPathsFromRoot(check, failure))
   const shown = onlyFiles === undefined ? all : inFiles(all, onlyFiles)
   if (shown.length > 0 && (exitCode !== 0 || !exitCodeDecides)) {
-    return { check, durationMs, status: "violations", failures: shown, ...(incomplete ? { incomplete } : {}) }
+    return { check, durationMs, status: "violations", failures: shown, ...leftOut }
   }
   // At edit, failures all in files the edit did not change are not the edit's: task end reports them.
-  if (all.length > 0 && shown.length === 0 && !incomplete) return { check, durationMs, status: "passed" }
+  if (all.length > 0 && shown.length === 0 && incomplete === undefined) return { check, durationMs, status: "passed" }
   // A run that failed only on violations frozen in a broken store failed on the team's accepted debt, not the agent's.
   // A run that also failed for another reason, such as a module that does not compile, is still a failure.
   const onlyFrozen = all.length === 0 && otherFailure !== true && brokenStores?.some(({ hidden }) => hidden > 0)
   if (onlyFrozen) return { check, durationMs, status: "passed" }
   // Without a fresh report, a zero exit code may mean the tests were skipped, not that they passed.
-  if (exitCode !== 0 || incomplete) {
-    return { check, durationMs, status: "failed", command, exitCode, outputTail: tail(output) }
+  if (exitCode !== 0 || incomplete !== undefined || (!found && !exitCodeDecides)) {
+    return { check, durationMs, status: "failed", command, exitCode, outputTail: tail(output), ...leftOut }
   }
   return { check, durationMs, status: "passed" }
 }

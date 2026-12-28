@@ -6,20 +6,24 @@ import type { RuleFailure, Violation } from "../../../domain/violation.js"
 
 /** The severity of a violation the project does not accept. `warn`, `info` and `ignore` are accepted. */
 const ERROR = "error"
-const MISSING_TSC = "missing-tsc-transpiler"
 /**
  * The issues dependency-cruiser gives when the configuration asks for a compiler that is missing or not supported, such
- * as TypeScript 7.0. Which one depends on the options that ask for it, such as `tsPreCompilationDeps` or `tsConfig`.
+ * as TypeScript 7.0, with the options that ask for it. Without any of them, it is `parser` that does.
  */
-const MISSING_COMPILERS: ReadonlySet<unknown> = new Set([MISSING_TSC, "missing-typescript-transpiler", "missing-swc-transpiler"])
+const MISSING_COMPILERS = [
+  { issue: "missing-tsc-transpiler", compiler: "TypeScript", options: ["tsPreCompilationDeps", "detectJSDocImports"], install: "typescript@5" },
+  { issue: "missing-typescript-transpiler", compiler: "TypeScript", options: ["tsConfig"], install: "typescript@5" },
+  { issue: "missing-swc-transpiler", compiler: "swc", options: [], install: "@swc/core@1" },
+]
 const TYPESCRIPT = ".ts"
 
 /** What dependency-cruiser's report holds for the check. */
 export interface DepcruiseReport {
-  /** Whether it analyzed the sources: some module, with the TypeScript compiler its configuration asks for. */
+  /** Whether it analyzed some module. */
   cruised: boolean
-  /** Those of the sources it did analyze, even when it left others out. */
   failures: RuleFailure[]
+  /** As in `ReportResult`. */
+  incomplete?: string
 }
 
 function reportPath(projectDir: string): string {
@@ -67,8 +71,8 @@ function readDepcruiseReport(projectDir: string, before: ReportSnapshot): Report
   } catch {
     return { found: false, failures: [] }
   }
-  const { cruised, failures } = parseDepcruiseJson(json)
-  return { found: cruised, failures }
+  const { cruised, ...result } = parseDepcruiseJson(json)
+  return { found: cruised, ...result }
 }
 
 /**
@@ -107,21 +111,26 @@ export function parseDepcruiseJson(json: string): DepcruiseReport {
       byRule.set(name, { title: comment ? `${name}: ${comment}` : name, type: "architecture", violations: [violation] })
     }
   }
-  return { cruised: summary.totalCruised !== 0 && !leavesSourcesOut(summary), failures: [...byRule.values()] }
+  const incomplete = missingCompiler(summary)
+  return { cruised: summary.totalCruised !== 0, failures: [...byRule.values()], ...(incomplete === undefined ? {} : { incomplete }) }
 }
 
 /**
- * Whether it may have left out sources or imports, and exited 0 without their violations, because the compiler its
- * configuration asks for is missing. That includes a project with only JavaScript: the report does not say what was left
- * out. The issue alone does not tell, since another compiler, such as swc in place of TypeScript, may have read the
- * TypeScript sources. The imports of JSDoc are the exception: only TypeScript reads them.
+ * Why it may have left out sources or imports, and exited 0 without their violations: the compiler its configuration
+ * asks for is missing. That includes a project with only JavaScript, since the report does not say what was left out.
+ * Nothing when another compiler, such as swc in place of TypeScript, read the TypeScript sources, unless the imports of
+ * JSDoc were asked for: only TypeScript reads them.
  */
-function leavesSourcesOut({ environment, optionsUsed }: Record<string, unknown>): boolean {
-  if (!isRecord(environment) || !Array.isArray(environment.issues)) return false
-  const issues = environment.issues.map((issue: unknown) => (isRecord(issue) ? issue.name : undefined))
-  if (!issues.some((name) => MISSING_COMPILERS.has(name))) return false
-  const missesJsdoc = isRecord(optionsUsed) && optionsUsed.detectJSDocImports === true && issues.includes(MISSING_TSC)
-  return missesJsdoc || !readsTypescript(environment)
+function missingCompiler({ environment, optionsUsed }: Record<string, unknown>): string | undefined {
+  if (!isRecord(environment) || !Array.isArray(environment.issues)) return undefined
+  const names = environment.issues.map((issue: unknown) => (isRecord(issue) ? issue.name : undefined))
+  const missing = MISSING_COMPILERS.find(({ issue }) => names.includes(issue))
+  if (missing === undefined) return undefined
+  const used = isRecord(optionsUsed) ? optionsUsed : {}
+  const asking = missing.options.filter((option) => Boolean(used[option]))
+  if (readsTypescript(environment) && !asking.includes("detectJSDocImports")) return undefined
+  const options = asking.length > 0 ? asking.join(", ") : "parser"
+  return `dependency-cruiser did not analyze every source: its configuration asks for ${missing.compiler} (${options}), and the project has no version it supports. Install one, such as ${missing.install}`
 }
 
 function readsTypescript({ extensionsFound }: Record<string, unknown>): boolean {

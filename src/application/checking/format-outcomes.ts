@@ -28,7 +28,7 @@ export function formatOutcomes(outcomes: CheckOutcome[], first: readonly string[
       const failures = outcome.failures.map((failure) =>
         [`✗ ${outcome.check.name} · ${failure.title}`, "", ...violationLines(failure.violations)].join("\n"),
       )
-      if (outcome.incomplete) return [...failures, `✗ ${outcome.check.name} · ${NO_RESULT[outcome.check.report]}`]
+      if (outcome.incomplete !== undefined) return [...failures, `✗ ${outcome.check.name} · ${outcome.incomplete}`]
       return outcome.check.report === "jacoco" ? [...failures, coverageHint(outcome.check)] : failures
     }
     if (outcome.status === "missing-dir") {
@@ -57,7 +57,7 @@ export function formatOutcomes(outcomes: CheckOutcome[], first: readonly string[
       return [
         [
           outcome.exitCode === 0
-            ? `✗ ${outcome.check.name} · the command exited 0 but ${NO_RESULT[outcome.check.report]}`
+            ? `✗ ${outcome.check.name} · the command exited 0 but ${outcome.incomplete ?? NO_RESULT[outcome.check.report]}`
             : outcome.check.report === "exit-code"
               ? `✗ ${outcome.check.name} · the command did not run: it was not found or could not start (exit code ${outcome.exitCode})`
               : `✗ ${outcome.check.name} · the command failed (exit code ${outcome.exitCode}) and left no ${tool} failures`,

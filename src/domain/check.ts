@@ -43,7 +43,7 @@ export const NO_RESULT: Record<Report, string> = {
   maven: "wrote no Checkstyle, PMD or SpotBugs report",
   jacoco: "JaCoCo checked no coverage rule",
   eslint: "wrote no ESLint report",
-  depcruise: "dependency-cruiser did not analyze every source: it found no module, or no TypeScript compiler it supports",
+  depcruise: "dependency-cruiser analyzed no source: it found no module, or no TypeScript compiler it supports",
   // Never shown: a team command that exits 0 passes.
   "exit-code": "gave no result",
 }
