@@ -114,7 +114,7 @@ describe("diagnose", () => {
     const deps = fakeDeps({ readFile: (_, path) => (path === "interlint.yaml" ? undefined : fakeDeps().readFile("", path)) })
 
     expect(errors(deps)).toEqual([
-      { status: "error", text: "interlint.yaml not found", fix: "run `interlint init --agent opencode|claude-code|copilot|codex` and follow the next step it gives" },
+      { status: "error", text: "interlint.yaml not found", fix: "run `interlint init --agent <agent>`, with opencode, claude-code, copilot or codex as the agent, and follow the next step it gives" },
     ])
   })
 
@@ -320,7 +320,7 @@ describe("diagnose", () => {
       {
         status: "error",
         text: "no agent is set up to run Interlint",
-        fix: "run `interlint init --agent opencode|claude-code|copilot|codex`",
+        fix: "run `interlint init --agent <agent>`, with opencode, claude-code, copilot or codex as the agent",
       },
     ])
   })
@@ -658,7 +658,7 @@ describe("interlint doctor", () => {
     const { exitCode, stdout } = await run([])
 
     expect(stdout).toContain("✗ interlint.yaml not found")
-    expect(stdout).toContain("→ run `interlint init --agent opencode|claude-code|copilot|codex` and follow the next step it gives")
+    expect(stdout).toContain("→ run `interlint init --agent <agent>`, with opencode, claude-code, copilot or codex as the agent, and follow the next step it gives")
     expect(exitCode).toBe(1)
   })
 

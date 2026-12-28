@@ -85,6 +85,7 @@ export function initProject(projectDir: string, { agent, force }: InitRequest, d
   const configState = deps.files.stateOf(projectDir, config)
   // Without a check to write, the config that is there, such as the skill's, is never replaced.
   const keepConfig = checks.length === 0 ? configState !== "new" : configState === "conflict"
+  // Only the config can be a conflict: every agent's file is planned with `replace`.
   const files = keepConfig || checks.length === 0 ? agentFiles : [config, ...agentFiles]
   const states = files.map((file) => deps.files.stateOf(projectDir, file))
   files.forEach((file, index) => {

@@ -54,7 +54,7 @@ function isPaused(session: string | undefined, deps: FeedbackDeps): boolean {
  * Whether the agent's hooks have anything to do in the project. Not before it has an `interlint.yaml`: `init` installs
  * the hooks in a project without linters, and the `interlint-rules` skill writes the file with the checks it creates.
  * A main `session` that kept the protected files, or whose hooks saw the file once, had one: there it is missing and
- * the hook has to report it.
+ * the hook has to report it. So a call that finds the file also keeps that the session saw it.
  */
 export function isSetUp(projectDir: string, session: string | undefined, { loadConfig, protection, setUps }: CheckProjectDeps): boolean {
   const known =

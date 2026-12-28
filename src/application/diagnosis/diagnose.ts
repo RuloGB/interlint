@@ -10,6 +10,9 @@ import {
 import { AGENT_NAMES, AGENTS, type Agent } from "../setup/init-project.js"
 import { type AgentFiles, AgentSetupError, type ProjectFiles, type UserSkill } from "../setup/ports.js"
 
+/** How to set an agent up. The names are apart from the command, so nobody pastes one with all of them. */
+const RUN_INIT = `run \`interlint init --agent <agent>\`, with ${AGENTS.slice(0, -1).join(", ")} or ${AGENTS.at(-1)} as the agent`
+
 /** The oldest Node major version Interlint runs on, as `package.json` declares it. */
 const MIN_NODE_MAJOR = 22
 
@@ -153,7 +156,7 @@ function environmentFindings(deps: DoctorDeps, agentSetUp: boolean): Finding[] {
 function loadedConfig(projectDir: string, deps: DoctorDeps): { findings: Finding[]; value?: Config } {
   const file = deps.readFile(projectDir, deps.configFile)
   if (file === undefined) {
-    return { findings: [error(`${deps.configFile} not found`, `run \`interlint init --agent ${AGENTS.join("|")}\` and follow the next step it gives`)] }
+    return { findings: [error(`${deps.configFile} not found`, `${RUN_INIT}, and follow the next step it gives`)] }
   }
   // Suggesting init here would replace a file the team wrote.
   if (typeof file !== "string") return { findings: [unreadable(deps.configFile, file)] }
@@ -249,7 +252,7 @@ function agentFindings(projectDir: string, deps: DoctorDeps): { findings: Findin
       setUp.push(agent)
     }
   }
-  if (setUp.length === 0) findings.push(error("no agent is set up to run Interlint", `run \`interlint init --agent ${AGENTS.join("|")}\``))
+  if (setUp.length === 0) findings.push(error("no agent is set up to run Interlint", RUN_INIT))
   return { findings: [...findings, ...skillFindings(setUp, deps)], setUp: setUp.length > 0 }
 }
 
