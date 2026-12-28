@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -27,9 +28,8 @@ process.exit(1)
   writeFileSync(join(projectDir, "interlint.yaml"), "checks:\n  - name: style\n    run: mvn -q verify\n    report: exit-code\n    when: edit\n")
 })
 
-afterEach(() => {
-  rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
-})
+// Windows keeps a directory until the last process in it ends. `rmSync` does not wait for that.
+afterEach(() => rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
 /** Runs the built hook through PowerShell, as Copilot does on Windows, and waits until nothing holds its output. */
 function postEdit(): Promise<{ stdout: string; ms: number }> {
