@@ -18,8 +18,8 @@ Propose, say why, and let the user decide.
 
 | Check | Propose |
 |---|---|
-| Fast: a script, Checkstyle | `when: edit` |
-| Slower: ArchUnit, PMD, SpotBugs | `when: edit` with `every: 5` and `lines: 200`: it runs after 5 edited files or 200 written lines, whichever comes first |
+| Fast: a script, Checkstyle, ESLint, dependency-cruiser | `when: edit` |
+| Slower: ArchUnit, PMD, SpotBugs, dependency-cruiser in a large project | `when: edit` with `every: 5` and `lines: 200`: it runs after 5 edited files or 200 written lines, whichever comes first |
 | Slow: the whole test suite | `when: task-end` |
 | JaCoCo coverage | `when: task-end`, the only value it takes |
 

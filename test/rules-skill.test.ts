@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { parse } from "yaml"
 import { loadConfig } from "../src/adapters/driven/yaml-config/config.js"
 import { AGENTS } from "../src/application/setup/init-project.js"
+import { DEPCRUISE_COMMAND } from "../src/domain/depcruise-command.js"
+import { ESLINT_COMMAND } from "../src/domain/eslint-command.js"
 
 const SKILL_DIR = join(import.meta.dirname, "..", "skills", "interlint-rules")
 
@@ -67,6 +69,19 @@ describe("the interlint-rules skill", () => {
     expect(config).toContain("`No checks yet`")
   })
 
+  it("has a place for the rules of every linter Interlint reads", () => {
+    const gates = skill.split("## Decision Gates")[1]!.split("## Execution Steps")[0]!
+
+    for (const linter of ["ArchUnit", "Checkstyle", "PMD", "SpotBugs", "ESLint", "dependency-cruiser"]) expect(gates).toContain(linter)
+  })
+
+  it("keeps the ESLint and dependency-cruiser reports where Interlint reads them", () => {
+    const npm = readFileSync(join(SKILL_DIR, "references", "npm-linters.md"), "utf8")
+
+    expect(npm).toContain(`run: ${ESLINT_COMMAND}`)
+    expect(npm).toContain(`run: ${DEPCRUISE_COMMAND}`)
+  })
+
   it("links only to files it ships", () => {
     const markdown = ["SKILL.md", ...readdirSync(join(SKILL_DIR, "references")).map((name) => `references/${name}`)]
     for (const file of markdown) {
@@ -83,14 +98,14 @@ describe("the interlint-rules skill", () => {
   })
 
   it("shows checks this version of Interlint accepts", () => {
-    const blocks = ["archunit", "interlint-config", "maven-linters", "modules", "scripts"].flatMap((name) =>
+    const blocks = ["archunit", "interlint-config", "maven-linters", "modules", "npm-linters", "scripts"].flatMap((name) =>
       [...readFileSync(join(SKILL_DIR, "references", `${name}.md`), "utf8").replaceAll("\r\n", "\n").matchAll(/```yaml\n([\s\S]+?)```/g)].map(
         ([, block]) => block!,
       ),
     )
     const checks = blocks.filter((block) => !block.startsWith("protected:")).map((block) => (block.startsWith("checks:") ? block : `checks:\n${block}`))
     const protectedLists = blocks.filter((block) => block.startsWith("protected:"))
-    expect(checks.length).toBe(5)
+    expect(checks.length).toBe(6)
     expect(protectedLists.length).toBe(1)
 
     for (const block of [...checks, `${checks[0]}${protectedLists[0]}`]) {

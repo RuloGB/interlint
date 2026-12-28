@@ -45,8 +45,11 @@ You can also ask for it in your own words, such as "use interlint-rules to check
 ## What it does
 
 1. **It shows a table with every rule about your source code,** from `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`: the ones a tool already checks, the ones that can be checked and the ones that stay as text, with the reason. It also names the tools you are missing and the rules they would cover. Rules about anything else, such as which package manager to use or how to write a commit, stay out: it only names them.
-2. **You choose which rules to turn into checks.** It writes an ArchUnit test for what shows in the compiled code, such as "never call `LocalDateTime.now()` without a `Clock`", a Checkstyle or PMD rule for what shows in one source file, such as "never call a repository inside a loop", and a script for what only shows in the files, such as the names of your SQL migrations. The scripts go to `scripts/interlint/`, one per rule. For a bug SpotBugs already detects, it turns its detector on.
-3. **It proves each check:** it must report the bad examples and accept the good ones, all temporary. The good ones are the correct code closest to the bad, so the check does not block your agent for nothing. It also counts how many times your project already breaks the rule. A Checkstyle, PMD or SpotBugs rule is proven in a temporary copy of your project, because its configuration is usually [protected](usage.md#protected-files): the real file changes once, when you approve the rule.
+2. **You choose which rules to turn into checks,** and it writes each one with the tool that sees it:
+   - **In a Maven project,** an ArchUnit test for what shows in the compiled code, such as "never call `LocalDateTime.now()` without a `Clock`", and a Checkstyle or PMD rule for what shows in one source file, such as "never call a repository inside a loop". For a bug SpotBugs already detects, it turns its detector on.
+   - **In an npm project,** a dependency-cruiser rule for who imports whom, such as "the domain never imports the infrastructure", and an ESLint rule for what shows in one source file, such as "never read the system clock in the domain".
+   - **In both,** a script for what only shows in the files, such as the names of your SQL migrations. The scripts go to `scripts/interlint/`, one per rule.
+3. **It proves each check:** it must report the bad examples and accept the good ones, all temporary. The good ones are the correct code closest to the bad, so the check does not block your agent for nothing. It also counts how many times your project already breaks the rule. A linter rule is proven in a temporary copy of your project, because its configuration is usually [protected](usage.md#protected-files): the real file changes once, when you approve the rule.
 4. **You approve each check** and when it runs: after edits or at task end. Nothing is turned on before that.
 5. **It adds the approved checks** to `interlint.yaml` and their files to [`protected:`](usage.md#protected-files), writes the approved linter rules in your configuration, and runs `interlint doctor` and `interlint check`. When it added a tool, it also runs the whole build of the project.
 
@@ -72,10 +75,12 @@ You can accept them for now, so only new ones block the agent:
 - An ArchUnit rule is frozen with `FreezingArchRule`. ArchUnit removes the violations that get fixed from its store, `archunit_store/` by default. In `protected:`, that change would block the task, so the skill leaves the store out. Interlint does not warn when an agent adds violations to it: look at its changes in review.
 - A script gets a list beside it, such as `scripts/interlint/migration-names.known.txt`. When you fix one of its violations, delete its line.
 - A Checkstyle, PMD or SpotBugs rule names each method that breaks it, in the linter's own configuration. A new violation in another method blocks; one more in the same method does not. When you fix one, delete its entry.
+- A dependency-cruiser rule gets the list `.dependency-cruiser-known-violations.json`, with each file and what it imports. When you fix one, delete its entry.
+- An ESLint rule gets ESLint's own list, `eslint-suppressions.json`, with how many each file has: one more in the same file blocks. It needs ESLint 9.24 or later. The `eslint` check gets `--pass-on-unpruned-suppressions`, so fixing one does not block your agent. Your own `lint` script does fail then, until you run `npx eslint . --prune-suppressions`.
 
 ## Linters you do not have
 
-When a rule needs ArchUnit, Checkstyle or PMD and your build does not run it, the skill says which rules it would cover. If you accept, it adds the tool to your `pom.xml` with only the rules you approved. That changes the build of your whole team, so look at it in review. SpotBugs is only recommended.
+When a rule needs ArchUnit, Checkstyle or PMD and your build does not run it, the skill says which rules it would cover. If you accept, it adds the tool to your `pom.xml` with only the rules you approved. In an npm project it does the same with ESLint and dependency-cruiser, in your `package.json`. That changes the build of your whole team, so look at it in review. SpotBugs is only recommended. When ESLint's TypeScript plugin or dependency-cruiser does not support your version of TypeScript, the skill says so and does not change it.
 
 In a project without any of them, the skill adds the first ones you accept and then writes `interlint.yaml` for them. If no rule you chose needs a tool, it writes only scripts.
 
@@ -84,9 +89,10 @@ In a project without any of them, the skill adds the first ones you accept and t
 Run the skill where you ran `init`. When several folders have files of rules and you named none, it asks which ones to work with; you can choose several. The files of one folder count as one, with its `.github/copilot-instructions.md`, and a `CLAUDE.md` that imports `AGENTS.md` does not repeat its rules. The rules of the one at the root apply to everything, and those of any other only to its folder.
 
 - **In a Maven project with modules,** a linter rule goes in the configuration the modules share, and an ArchUnit test in the module that already holds yours.
+- **In an npm monorepo,** the rules and the tools go at the root, where dependency-cruiser sees the imports between packages.
 - **In a folder with several projects,** each one gets its own rules, since each has its own configuration. A script is one for all.
 - **In a module that does not run a linter,** its rules do nothing: the skill names those modules, and turns the linter on only if you agree.
 
 ## Limits
 
-It covers Maven projects, with one or several modules, with ArchUnit tests, Checkstyle, PMD and SpotBugs rules, and scripts. It writes no new SpotBugs detector and changes no configuration shared from outside the project, such as that of an external parent. In a project without Maven it gives only the table.
+It covers Maven projects, with ArchUnit tests and Checkstyle, PMD and SpotBugs rules; npm projects, with ESLint and dependency-cruiser rules; and scripts in both. It writes no new SpotBugs detector nor ESLint plugin, and changes no configuration shared from outside the project, such as that of an external parent. In any other project it gives only the table.
