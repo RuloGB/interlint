@@ -109,6 +109,11 @@ export interface ReportResult {
   found: boolean
   failures: RuleFailure[]
   /**
+   * What the tool left out and why, as the output says it. Present only when it did not analyze everything: the
+   * failures are then those of the part it did, and none does not mean the project has none.
+   */
+  incomplete?: string
+  /**
    * Types the failures name without a package, present only when there are some. javac never compiles a class like
    * that, so the classes the report was made from are broken and its failures cannot be trusted.
    */
