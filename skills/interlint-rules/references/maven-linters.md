@@ -139,7 +139,7 @@ Only when the user accepts it, and only Checkstyle or PMD: recommend SpotBugs wi
 
 - Add the plugin to `<build><plugins>` with its current version, one execution of `check` with an `id` and `<phase>verify</phase>`, and a rule file of the project, such as `config/checkstyle/checkstyle.xml` or `config/pmd/pmd.xml`. In a project with modules, add it to the parent. Checks of several modules: [modules.md](modules.md).
 - The rule file holds only the approved rules. Never start from a whole ruleset, which would block the agent for rules nobody asked for.
-- Prove it in the copy too, `pom.xml` included. If Maven cannot download the tool, show the user the error and stop there: never turn off a certificate check or change their Maven settings.
+- Prove it in the copy too, `pom.xml` included.
 - For Checkstyle, add the current `com.puppycrawl.tools:checkstyle` to the plugin's `<dependencies>`: the plugin brings an old one that cannot read recent Java.
 
 ## Add it to Interlint
