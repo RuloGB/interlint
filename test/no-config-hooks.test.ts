@@ -28,11 +28,11 @@ afterEach(() => {
   for (const dir of [projectDir, stateDir]) rmSync(dir, { recursive: true, force: true })
 })
 
-async function run(args: string[], stdin: unknown) {
+async function run(args: string[], stdin: unknown, cwd = projectDir) {
   let stdout = ""
   let stderr = ""
   const exitCode = await main(args, {
-    cwd: projectDir,
+    cwd,
     stdout: (text) => (stdout += text),
     stderr: (text) => (stderr += text),
     stdin: async () => JSON.stringify(stdin),
@@ -192,14 +192,23 @@ describe("an interlint.yaml that should be there or is wrong", () => {
     expect(next.stderr).toContain("interlint.yaml not found")
   })
 
-  it.each(Object.keys(INPUTS))("%s: is not reported any more once init sets the project up again", async (agent) => {
+  it.each(Object.keys(INPUTS))("%s: is still reported after init, which says so, until init --force starts over", async (agent) => {
     writeFileSync(join(projectDir, "pom.xml"), "<project><modelVersion>4.0.0</modelVersion></project>")
     writeConfig(FAILING)
     await run(["hook", agent, "session-start"], INPUTS[agent]!())
     rmSync(join(projectDir, "interlint.yaml"))
     expect((await run(["hook", agent, "stop"], INPUTS[agent]!())).exitCode).toBe(1)
 
-    expect((await run(["init", "--agent", agent], {})).stdout).toContain("No checks yet")
+    const again = await run(["init", "--agent", agent], {})
+    expect(again.exitCode).toBe(0)
+    expect(again.stdout).toContain(
+      "interlint.yaml was here and is gone, so the agent's hooks report it. Put it back, or run init again with --force to start over.",
+    )
+    expect((await run(["hook", agent, "stop"], INPUTS[agent]!())).exitCode).toBe(1)
+
+    const forced = await run(["init", "--agent", agent, "--force"], {})
+    expect(forced.stdout).toContain("No checks yet")
+    expect(forced.stdout).not.toContain("is gone")
 
     expect(await run(["hook", agent, "session-start"], INPUTS[agent]!())).toEqual(SILENT)
     expect(await run(["hook", agent, "stop"], INPUTS[agent]!())).toEqual(SILENT)
@@ -251,5 +260,79 @@ describe("an interlint.yaml that should be there or is wrong", () => {
 
     expect(exitCode).toBe(1)
     expect(stderr).toContain("checks must be a non-empty list")
+  })
+})
+
+describe("an agent that runs in a folder inside the project", () => {
+  const inside = () => join(projectDir, "src", "main", "java")
+  const PATCH = { command: "*** Begin Patch\n*** Update File: Order.java\n@@\n-a\n+b\n*** End Patch" }
+  /** The input of each agent when its session runs in the folder of `Order.java`. */
+  const insideInput = (agent: string) => ({ ...INPUTS[agent]!(), cwd: inside(), ...(agent === "codex" ? { tool_input: PATCH } : {}) })
+
+  beforeEach(() => {
+    mkdirSync(inside(), { recursive: true })
+    writeFileSync(order(), "class Order {}\n")
+  })
+
+  it.each(Object.keys(INPUTS))("%s: gets the checks of the project, up to the root of its Git repository", async (agent) => {
+    mkdirSync(join(projectDir, ".git"))
+    writeConfig(FAILING)
+    await run(["hook", agent, "session-start"], insideInput(agent), inside())
+    await run(["hook", agent, "post-edit"], insideInput(agent), inside())
+
+    const { stdout, stderr } = await run(["hook", agent, "stop"], insideInput(agent), inside())
+    rmSync(join(projectDir, "interlint.yaml"))
+    const lost = await run(["hook", agent, "stop"], insideInput(agent), inside())
+
+    expect(`${stdout}${stderr}`).toContain("rules")
+    expect(lost.stderr).toContain(`interlint.yaml not found in ${projectDir}`)
+  })
+
+  it("gets them in OpenCode too, and its Maven commands wait for them", async () => {
+    mkdirSync(join(projectDir, ".git"))
+    writeConfig(FAILING)
+    const context = { agent: "opencode", session: "s1" }
+    await run(["check", "--when", "session-start", "--agent-context"], context, inside())
+    await run(["check", "--when", "edit", "--file", "Order.java", "--agent-context"], context, inside())
+
+    const { exitCode, stdout } = await run(["check", "--when", "task-end", "--changed", "--agent-context"], context, inside())
+
+    expect(exitCode).toBe(1)
+    expect(stdout).toContain("rules")
+
+    // A build that starts in the folder holds the lock of the whole project.
+    const io = { stdout: () => {}, stderr: () => {} }
+    let another: Promise<number> | undefined
+    let lockedTwice = false
+    let heldAlone = false
+    await main(["lock"], {
+      ...io,
+      cwd: inside(),
+      stdin: async () => {
+        another = main(["lock"], { ...io, cwd: projectDir, stdout: () => (lockedTwice = true), stdin: async () => "" })
+        await new Promise((done) => setTimeout(done, 300))
+        heldAlone = !lockedTwice
+        return ""
+      },
+    })
+    await another
+    expect([heldAlone, lockedTwice]).toEqual([true, true])
+  })
+
+  it.each([
+    ["no Git repository", () => {}],
+    ["a Git repository of its own", () => mkdirSync(join(inside(), ".git"))],
+  ])("does nothing in a folder with %s", async (_, prepare) => {
+    prepare()
+    writeConfig(FAILING)
+
+    for (const agent of Object.keys(INPUTS)) expect(await run(["hook", agent, "stop"], insideInput(agent), inside())).toEqual(SILENT)
+  })
+
+  it("still has to be told where the project is when someone runs interlint check by hand", async () => {
+    mkdirSync(join(projectDir, ".git"))
+    writeConfig(FAILING)
+
+    expect((await run(["check"], {}, inside())).stderr).toContain(`interlint.yaml not found in ${inside()}`)
   })
 })

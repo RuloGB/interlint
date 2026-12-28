@@ -51,21 +51,25 @@ function isPaused(session: string | undefined, deps: FeedbackDeps): boolean {
 }
 
 /**
- * Whether the agent's hooks have anything to do in the project, and keeps that it was set up when it has its
- * `interlint.yaml`. They do nothing before that: `init` installs them in a project without linters, and the
- * `interlint-rules` skill writes the file with the checks it creates. When a project that was set up has no file, it
- * went away: the hook goes on, reads it and reports that it is missing, until `init` sets the project up again.
+ * Whether the agent's hooks have anything to do in the project. Not before it has an `interlint.yaml`: `init` installs
+ * the hooks in a project without linters, and the `interlint-rules` skill writes the file with the checks it creates.
+ * A project that was set up and has no file lost it: the hook goes on, reads it and reports that it is missing.
  */
-export function recordSetUp(projectDir: string, { loadConfig, setUps }: CheckProjectDeps): boolean {
+export function isSetUp(projectDir: string, { loadConfig, setUps }: CheckProjectDeps): boolean {
   try {
     loadConfig(projectDir)
+    return true
   } catch (error) {
     if (error instanceof MissingConfigError) return setUps?.has(projectDir) === true
     // One that is not valid is there: the hook that reads it reports it.
-    if (!(error instanceof ConfigError)) throw error
+    if (error instanceof ConfigError) return true
+    throw error
   }
+}
+
+/** Keeps that a project is set up, once `isSetUp` says so, to tell later that it lost its `interlint.yaml`. */
+export function recordSetUp(projectDir: string, { setUps }: CheckProjectDeps): void {
   if (setUps?.has(projectDir) === false) setUps.add(projectDir)
-  return true
 }
 
 /** When the agent's session starts: keeps the protected files as they are, so its task end can tell what it changed. */

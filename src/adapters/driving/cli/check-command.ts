@@ -4,6 +4,7 @@ import { type CheckProjectDeps, checkProject, startSession } from "../../../appl
 import { protectedAmong } from "../../../application/checking/protected-files.js"
 import {
   type FeedbackDeps,
+  isSetUp,
   pauseSession,
   recordSetUp,
   resumeSession,
@@ -15,18 +16,21 @@ import type { AgentRef } from "../../../application/feedback/ports.js"
 import { protectedEditQuestion } from "../../../domain/protected-files.js"
 import type { AgentContext } from "../../../domain/metric.js"
 import { EXIT, type Io, UsageError } from "./cli-io.js"
-import { projectFiles } from "./project-paths.js"
+import { agentProjectDir, projectFiles } from "./project-paths.js"
 
 export async function check(args: string[], io: Io, deps: CheckProjectDeps, feedback: FeedbackDeps): Promise<number> {
   const { values } = parseCheckArgs(args)
   const when = values.when ?? "task-end"
   const files = values.file ?? []
-  const projectDir = resolve(io.cwd, values.cwd ?? ".")
   const agent = values["agent-context"] === true && io.stdin ? agentContextOf(await io.stdin()) : undefined
+  const givenDir = resolve(io.cwd, values.cwd ?? ".")
+  // Run by hand, it checks the folder it is given. The OpenCode plugin gives the one its session runs in.
+  const projectDir = agent !== undefined || when === "pre-edit" ? agentProjectDir(givenDir, deps) : givenDir
   const rootSession = values["root-session"]
-  const setUp = () => recordSetUp(projectDir, deps)
+  const setUp = isSetUp(projectDir, deps)
+  if (setUp) recordSetUp(projectDir, deps)
   if (when === "session-start" || when === "pre-edit") {
-    return setUp() ? forPlugin(when, agent, values.file ?? [], io, projectDir, deps) : EXIT.passed
+    return setUp ? forPlugin(when, agent, values.file ?? [], io, projectDir, deps) : EXIT.passed
   }
   if (when === "pause" || when === "resume" || when === "turn-start") return await pauseForPlugin(when, agent, projectDir, feedback)
   if (when === "subagent-start") return subagentForPlugin(values, agent, projectDir, feedback, setUp)
@@ -38,7 +42,7 @@ export async function check(args: string[], io: Io, deps: CheckProjectDeps, feed
   const lines = parseLines(values.lines, files.length, when)
   const asked = values.asked === true
   // Only the OpenCode plugin gives the context: run by hand, a missing interlint.yaml is an error.
-  if (agent !== undefined && !setUp()) return EXIT.passed
+  if (agent !== undefined && !setUp) return EXIT.passed
 
   // Files given but all outside the project hold no project, so nothing runs for them.
   let taskEndFiles = files.length > 0 ? projectFiles(io.cwd, projectDir, files) : undefined
@@ -136,13 +140,13 @@ function subagentForPlugin(
   agent: AgentContext | undefined,
   projectDir: string,
   deps: FeedbackDeps,
-  setUp: () => boolean,
+  setUp: boolean,
 ): number {
   for (const option of ["file", "lines", "changed", "since-start", "asked"] as const) {
     if (values[option] !== undefined) throw new UsageError(`--when subagent-start does not take --${option}`)
   }
   const subagent = subagentOf(agent, values["root-session"], "--when subagent-start")
-  if (setUp()) subagentStart(projectDir, subagent, deps)
+  if (setUp) subagentStart(projectDir, subagent, deps)
   return EXIT.passed
 }
 

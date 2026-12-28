@@ -59,7 +59,9 @@ Next step: open Codex in this project and paste this prompt:
 
 The skill adds the tools you accept, writes the checks you approve and creates `interlint.yaml`. You do not run `init` again. See [Turn the rules of AGENTS.md into checks](rules-skill.md).
 
-Until `interlint.yaml` exists, the agent's hooks do nothing and say nothing. From then on, if the file goes away, they report in every session that it is not found: put it back, or run `init` again to start over.
+Until `interlint.yaml` exists, the agent's hooks do nothing and say nothing. From then on, if the file goes away, they report in every session that it is not found. Put it back, or run `init` again with `--force` to start over.
+
+An agent may run in a folder inside the project. Its hooks then use the nearest `interlint.yaml` above that folder, up to the root of the Git repository. Outside a Git repository, start the agent in the folder that holds `interlint.yaml`.
 
 ### The checks it finds
 

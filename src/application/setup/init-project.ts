@@ -1,7 +1,7 @@
 import type { Check } from "../../domain/check.js"
 import { npmChecks, npmProtected, projectChecks, projectProtected } from "../../domain/check-plan.js"
 import { MAVEN_DAEMON } from "../../domain/maven-command.js"
-import type { ExecutableLookup } from "../checking/ports.js"
+import type { ExecutableLookup, SetUpProjects } from "../checking/ports.js"
 import type {
   AgentFiles,
   ConfigFile,
@@ -12,7 +12,6 @@ import type {
   ProjectFiles,
   ProjectScanner,
   ScannedProject,
-  SetUpReset,
   UserSkill,
 } from "./ports.js"
 
@@ -35,12 +34,12 @@ export interface InitDeps {
   agents: Record<Agent, AgentFiles>
   skills: Record<Agent, () => UserSkill>
   hasExecutable: ExecutableLookup
-  resetSetUp: SetUpReset
+  setUps: Pick<SetUpProjects, "has" | "remove">
 }
 
 export interface InitRequest {
   agent: Agent
-  /** Replaces a different config file. */
+  /** Replaces a different config file, and starts over in a project that lost it. */
   force: boolean
 }
 
@@ -59,6 +58,8 @@ export type InitResult =
       unchanged: string[]
       /** The user's config, left as it is while the agent's files were updated. */
       kept: string[]
+      /** The project had a config and there is none now, nor a check to write, so the agents' hooks report it. */
+      lost: boolean
       /** The `package.json` files that could not be read, next to a linter's configuration. */
       unreadable: string[]
       skill: SkillResult
@@ -94,7 +95,9 @@ export function initProject(projectDir: string, { agent, force }: InitRequest, d
     if (states[index] !== "unchanged") deps.files.write(projectDir, file)
   })
 
-  if (checks.length === 0 && configState === "new") deps.resetSetUp(projectDir)
+  const withoutConfig = checks.length === 0 && configState === "new"
+  // Only when the user asks: an agent that deleted the config would silence the hooks with a plain init.
+  if (withoutConfig && force) deps.setUps.remove(projectDir)
 
   return {
     status: "written",
@@ -103,6 +106,7 @@ export function initProject(projectDir: string, { agent, force }: InitRequest, d
     written: files.filter((_, index) => states[index] !== "unchanged").map((file) => file.path),
     unchanged: files.filter((_, index) => states[index] === "unchanged").map((file) => file.path),
     kept: keepConfig ? [config.path] : [],
+    lost: withoutConfig && deps.setUps.has(projectDir),
     unreadable: npm.unreadable,
     skill: installSkill(deps.skills[agent](), deps.files),
     daemonOnPath: deps.hasExecutable(MAVEN_DAEMON),

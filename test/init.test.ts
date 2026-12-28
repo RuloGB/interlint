@@ -738,7 +738,7 @@ describe("the interlint-rules skill init installs", () => {
       agents: { opencode: agentFile, "claude-code": agentFile, copilot: agentFile, codex: agentFile },
       skills: { opencode: skill, "claude-code": skill, copilot: skill, codex: skill },
       hasExecutable: () => true,
-      resetSetUp: () => {},
+      setUps: { has: () => false, remove: () => {} },
     })
 
     expect(result).toMatchObject({

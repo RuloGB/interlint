@@ -1,4 +1,28 @@
-import { isAbsolute, relative, resolve, sep } from "node:path"
+import { existsSync } from "node:fs"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import type { CheckProjectDeps } from "../../../application/checking/check-project.js"
+import { isSetUp } from "../../../application/feedback/agent-events.js"
+
+/**
+ * The project of an agent that runs in `dir`: the nearest folder that is set up, from `dir` up to the root of its Git
+ * repository, since an agent finds the hooks of a repository from any folder in it. `dir` itself when there is none.
+ */
+export function agentProjectDir(dir: string, deps: CheckProjectDeps): string {
+  return foldersInRepository(dir).find((folder) => isSetUp(folder, deps)) ?? dir
+}
+
+/** `dir` and the folders above it up to the root of its Git repository. Only `dir` outside one. */
+function foldersInRepository(dir: string): string[] {
+  const folders = [dir]
+  // `.git` is a file in a worktree and in a submodule.
+  for (let folder = dir; !existsSync(join(folder, ".git")); ) {
+    const parent = dirname(folder)
+    if (parent === folder) return [dir]
+    folders.push(parent)
+    folder = parent
+  }
+  return folders
+}
 
 /**
  * A path without Windows' extended-length prefix. The GitHub Copilot app gives the same folder with it and without it,

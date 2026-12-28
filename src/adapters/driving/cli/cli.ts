@@ -68,7 +68,7 @@ export async function runCli(args: string[], io: Io, deps: CliDeps): Promise<num
     if (command === "check") return await check(rest, io, deps.checking, deps.feedback)
     if (command === "init") return init(rest, io, deps.setup)
     if (command === "doctor") return doctor(rest, io, deps.doctor)
-    if (command === "lock") return await lock(rest, io, { lock: deps.checking.lock, runShell: deps.runShell, now: Date.now })
+    if (command === "lock") return await lock(rest, io, { lock: deps.checking.lock, runShell: deps.runShell, now: Date.now, checking: deps.checking })
     if (command === "hook" && rest[0] === "copilot") {
       return await copilotHook(rest, io, { ...deps.feedback, transcriptModel: deps.copilotTranscriptModel })
     }

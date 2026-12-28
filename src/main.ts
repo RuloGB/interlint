@@ -43,9 +43,9 @@ import { type CliDeps, runCli } from "./adapters/driving/cli/cli.js"
 import type { Io } from "./adapters/driving/cli/cli-io.js"
 import type { CheckProjectDeps } from "./application/checking/check-project.js"
 
-/** Wires the use cases to their adapters. This file is the only place that knows both. */
 const setUps = fileSetUpProjects()
 
+/** Wires the use cases to their adapters. This file is the only place that knows both. */
 const checking: CheckProjectDeps = {
   loadConfig,
   run: runCommand,
@@ -106,7 +106,7 @@ const DEPS: CliDeps = {
     agents,
     skills,
     hasExecutable: lookupExecutable,
-    resetSetUp: setUps.remove,
+    setUps,
   },
   doctor: {
     nodeVersion: () => process.versions.node,

@@ -58,9 +58,6 @@ export interface ConfigFile {
   render(config: Config): string
 }
 
-/** Forgets that the project had a config, so the agents' hooks do nothing until it has one again. */
-export type SetUpReset = (projectDir: string) => void
-
 /** The files that hook an agent up to Interlint. Throws `AgentSetupError` when the project's own files are unusable. */
 export type AgentFiles = (projectDir: string) => PlannedFile[]
 

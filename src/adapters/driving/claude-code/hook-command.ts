@@ -3,6 +3,7 @@ import {
   afterEdit,
   beforeEdit,
   type FeedbackDeps,
+  isSetUp,
   mainStop,
   recordSetUp,
   sessionStart,
@@ -13,7 +14,7 @@ import {
 import type { AgentContext } from "../../../domain/metric.js"
 import { protectedEditQuestion } from "../../../domain/protected-files.js"
 import { type Io, reportError, UsageError } from "../cli/cli-io.js"
-import { projectFiles } from "../cli/project-paths.js"
+import { agentProjectDir, projectFiles } from "../cli/project-paths.js"
 import {
   CLAUDE_CODE_HOOK_EVENTS,
   editNote,
@@ -73,11 +74,14 @@ export async function hook(args: string[], io: Io, deps: FeedbackDeps): Promise<
       io.stderr(`interlint: ${COPILOT_SKIPPED}\n`)
       return HOOK_EXIT.pass
     }
-    const projectDir = resolve(io.cwd, process.env.CLAUDE_PROJECT_DIR || input.cwd || ".")
+    const projectDir = agentProjectDir(resolve(io.cwd, process.env.CLAUDE_PROJECT_DIR || input.cwd || "."), deps.checking)
     const context = () => contextOf(input, deps)
 
     // The user's marks pause the session also before it has checks.
-    if (event !== "user-prompt" && !recordSetUp(projectDir, deps.checking)) return HOOK_EXIT.pass
+    if (event !== "user-prompt") {
+      if (!isSetUp(projectDir, deps.checking)) return HOOK_EXIT.pass
+      recordSetUp(projectDir, deps.checking)
+    }
 
     if (event === "session-start") {
       sessionStart(projectDir, context(), deps)

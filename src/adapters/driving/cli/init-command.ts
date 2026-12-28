@@ -62,6 +62,7 @@ export function init(args: string[], io: Io, deps: InitDeps): number {
   io.stdout(
     [
       ...(detected ? detectionLines(result) : hasChecks ? [] : NO_CHECKS),
+      ...(result.lost ? [lostNote(deps.config.path), ""] : []),
       ...(detected || result.unreadable.length === 0
         ? []
         : [`${notValidJson(result.unreadable)}, so Interlint could not look for a linter there.`, ""]),
@@ -119,6 +120,11 @@ const NO_CHECKS = [
   "The interlint-rules skill can create them from the rules in your AGENTS.md, CLAUDE.md or copilot-instructions.md.",
   "",
 ]
+
+/** Said when the project had checks and its config went away: `init` never hides that by itself. */
+function lostNote(config: string): string {
+  return `${config} was here and is gone, so the agent's hooks report it. Put it back, or run init again with --force to start over.`
+}
 
 /** Where the skill is, apart from the project's files since it is in the user's folder. */
 function skillLines(skill: SkillResult, hasChecks: boolean): string[] {
