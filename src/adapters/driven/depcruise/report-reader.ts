@@ -7,16 +7,24 @@ import type { RuleFailure, Violation } from "../../../domain/violation.js"
 /** The severity of a violation the project does not accept. `warn`, `info` and `ignore` are accepted. */
 const ERROR = "error"
 /**
- * The issue dependency-cruiser gives when the project needs a TypeScript compiler it does not support, such as
- * TypeScript 7. It then leaves out the TypeScript sources, and exits 0 without their violations.
+ * The issues dependency-cruiser gives when the configuration asks for a compiler that is missing or not supported, such
+ * as TypeScript 7.0, with the options that ask for it. Without any of them, it is `parser` that does. TypeScript goes
+ * first: it also reads what swc does, so it is the one to install when both are missing.
  */
-const MISSING_TYPESCRIPT = "missing-typescript-transpiler"
+const MISSING_COMPILERS = [
+  { issue: "missing-tsc-transpiler", compiler: "TypeScript", options: ["tsPreCompilationDeps", "detectJSDocImports"], install: "typescript@5" },
+  { issue: "missing-typescript-transpiler", compiler: "TypeScript", options: ["tsConfig"], install: "typescript@5" },
+  { issue: "missing-swc-transpiler", compiler: "swc", options: [], install: "@swc/core@1" },
+]
+const TYPESCRIPT = ".ts"
 
 /** What dependency-cruiser's report holds for the check. */
 export interface DepcruiseReport {
-  /** Whether it analyzed the sources: some module, and the TypeScript ones with a TypeScript compiler it supports. */
+  /** Whether it analyzed some module. */
   cruised: boolean
   failures: RuleFailure[]
+  /** As in `ReportResult`. */
+  incomplete?: string
 }
 
 function reportPath(projectDir: string): string {
@@ -53,7 +61,7 @@ function snapshotDepcruiseReport(projectDir: string): ReportSnapshot {
   return new Map(left === undefined ? [] : [[path, left]])
 }
 
-/** Reads the report when the run wrote or rewrote it and analyzed the sources. */
+/** Reads the report when the run wrote or rewrote it. */
 function readDepcruiseReport(projectDir: string, before: ReportSnapshot): ReportResult {
   const path = reportPath(projectDir)
   const now = fingerprint(path)
@@ -64,8 +72,8 @@ function readDepcruiseReport(projectDir: string, before: ReportSnapshot): Report
   } catch {
     return { found: false, failures: [] }
   }
-  const { cruised, failures } = parseDepcruiseJson(json)
-  return cruised ? { found: true, failures } : { found: false, failures: [] }
+  const { cruised, ...result } = parseDepcruiseJson(json)
+  return { found: cruised, ...result }
 }
 
 /**
@@ -90,7 +98,6 @@ export function parseDepcruiseJson(json: string): DepcruiseReport {
   }
   const summary = isRecord(report) ? report.summary : undefined
   if (!isRecord(summary) || !Array.isArray(summary.violations)) return { cruised: false, failures: [] }
-  if (summary.totalCruised === 0 || missesTypescript(summary.environment)) return { cruised: false, failures: [] }
   const comments = commentsOf(summary.ruleSetUsed)
   const byRule = new Map<string, RuleFailure>()
   for (const entry of summary.violations) {
@@ -105,12 +112,36 @@ export function parseDepcruiseJson(json: string): DepcruiseReport {
       byRule.set(name, { title: comment ? `${name}: ${comment}` : name, type: "architecture", violations: [violation] })
     }
   }
-  return { cruised: true, failures: [...byRule.values()] }
+  const incomplete = missingCompiler(summary)
+  return { cruised: summary.totalCruised !== 0, failures: [...byRule.values()], ...(incomplete === undefined ? {} : { incomplete }) }
 }
 
-function missesTypescript(environment: unknown): boolean {
-  if (!isRecord(environment) || !Array.isArray(environment.issues)) return false
-  return environment.issues.some((issue: unknown) => isRecord(issue) && issue.name === MISSING_TYPESCRIPT)
+/**
+ * Why it may have left out sources or imports, and exited 0 without their violations: the compiler its configuration
+ * asks for is missing. That includes a project with only JavaScript, since the report does not say what was left out.
+ * Nothing when another compiler, such as swc in place of TypeScript, read the TypeScript sources: dependency-cruiser
+ * resolves the path aliases of `tsConfig` without TypeScript. Only the imports of JSDoc need TypeScript itself.
+ */
+function missingCompiler({ environment, optionsUsed }: Record<string, unknown>): string | undefined {
+  if (!isRecord(environment) || !Array.isArray(environment.issues)) return undefined
+  const names = environment.issues.map((issue: unknown) => (isRecord(issue) ? issue.name : undefined))
+  const missing = MISSING_COMPILERS.filter(({ issue }) => names.includes(issue))
+  const [first] = missing
+  if (first === undefined) return undefined
+  const used = isRecord(optionsUsed) ? optionsUsed : {}
+  const asking = missing
+    .filter(({ compiler }) => compiler === first.compiler)
+    .flatMap(({ options }) => {
+      const set = options.filter((option) => Boolean(used[option]))
+      return set.length > 0 ? set : ["parser"]
+    })
+  if (readsTypescript(environment) && !asking.includes("detectJSDocImports")) return undefined
+  return `dependency-cruiser did not analyze every source: its configuration asks for ${first.compiler} (${asking.join(", ")}), and the project has no version it supports. Install one, such as ${first.install}`
+}
+
+function readsTypescript({ extensionsFound }: Record<string, unknown>): boolean {
+  if (!Array.isArray(extensionsFound)) return false
+  return extensionsFound.some((entry: unknown) => isRecord(entry) && entry.extension === TYPESCRIPT && entry.available === true)
 }
 
 /** The comment the team wrote for each rule, which says why the dependency is forbidden. */

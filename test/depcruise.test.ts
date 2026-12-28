@@ -28,6 +28,9 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
+/** A run without TypeScript, with the option `depcruise --init` writes in a TypeScript project. */
+const withoutTypescript = { issues: ["missing-tsc-transpiler"], optionsUsed: { tsPreCompilationDeps: true } }
+
 interface Violation {
   type: string
   from: string
@@ -58,7 +61,7 @@ const appToInfra: Violation = {
 /** dependency-cruiser's JSON report, as `-T json` writes it, with the parts the reader uses. */
 function report(
   violations: Violation[],
-  options: { totalCruised?: number; comments?: Record<string, string>; issues?: string[] } = {},
+  options: { totalCruised?: number; comments?: Record<string, string>; issues?: string[]; readsTypescript?: boolean; optionsUsed?: Record<string, unknown> } = {},
 ) {
   const forbidden = Object.entries(options.comments ?? {}).map(([name, comment]) => ({ name, comment, severity: "error" }))
   return {
@@ -68,9 +71,18 @@ function report(
       error: violations.filter((violation) => violation.rule.severity === "error").length,
       totalCruised: options.totalCruised ?? 4,
       ruleSetUsed: { forbidden },
+      optionsUsed: options.optionsUsed ?? {},
       ...(options.issues === undefined
         ? {}
-        : { environment: { issues: options.issues.map((name) => ({ name, severity: "warn", description: name })) } }),
+        : {
+            environment: {
+              extensionsFound: [
+                { extension: ".js", available: true },
+                { extension: ".ts", available: options.readsTypescript ?? false },
+              ],
+              issues: options.issues.map((name) => ({ name, severity: "warn", description: name })),
+            },
+          }),
     },
   }
 }
@@ -168,10 +180,76 @@ describe("parseDepcruiseJson", () => {
     expect(parseDepcruiseJson(JSON.stringify(report([], { totalCruised: 0 })))).toEqual({ cruised: false, failures: [] })
   })
 
-  it("tells a run without a TypeScript compiler it supports, which analyzes only the JavaScript files", () => {
-    const json = JSON.stringify(report([], { totalCruised: 1, issues: ["missing-typescript-transpiler"] }))
+  it.each([
+    ["missing-tsc-transpiler", { tsPreCompilationDeps: true }, "TypeScript (tsPreCompilationDeps)", "typescript@5"],
+    [
+      "missing-tsc-transpiler",
+      { tsPreCompilationDeps: "specify", detectJSDocImports: true, parser: "tsc" },
+      "TypeScript (tsPreCompilationDeps, detectJSDocImports)",
+      "typescript@5",
+    ],
+    ["missing-tsc-transpiler", { parser: "tsc" }, "TypeScript (parser)", "typescript@5"],
+    ["missing-typescript-transpiler", { tsConfig: { fileName: "tsconfig.json" } }, "TypeScript (tsConfig)", "typescript@5"],
+    ["missing-swc-transpiler", { parser: "swc" }, "swc (parser)", "@swc/core@1"],
+  ])("tells which options ask for the compiler that is missing, with %s and %j", (issue, optionsUsed, asked, install) => {
+    const json = JSON.stringify(report([], { totalCruised: 1, issues: [issue], optionsUsed }))
 
-    expect(parseDepcruiseJson(json)).toEqual({ cruised: false, failures: [] })
+    expect(parseDepcruiseJson(json)).toEqual({
+      cruised: true,
+      failures: [],
+      incomplete: `dependency-cruiser did not analyze every source: its configuration asks for ${asked}, and the project has no version it supports. Install one, such as ${install}`,
+    })
+  })
+
+  it.each([["missing-tsc-transpiler"], ["missing-typescript-transpiler"], ["missing-swc-transpiler"]])(
+    "reads the violations when another compiler analyzed the TypeScript files, with %s",
+    (issue) => {
+      const { failures, incomplete } = parseDepcruiseJson(JSON.stringify(report([domainToInfra], { issues: [issue], readsTypescript: true })))
+
+      expect(failures).toHaveLength(1)
+      expect(incomplete).toBeUndefined()
+    },
+  )
+
+  it("names the options of every issue about the same compiler", () => {
+    const issues = ["missing-tsc-transpiler", "missing-typescript-transpiler"]
+    const json = JSON.stringify(report([], { issues, optionsUsed: { parser: "tsc", tsConfig: { fileName: "tsconfig.json" } } }))
+
+    expect(parseDepcruiseJson(json).incomplete).toContain("asks for TypeScript (parser, tsConfig)")
+  })
+
+  it("accepts swc for a tsConfig, whose path aliases dependency-cruiser resolves without TypeScript", () => {
+    const issues = ["missing-typescript-transpiler"]
+    const json = JSON.stringify(report([], { issues, readsTypescript: true, optionsUsed: { tsConfig: { fileName: "tsconfig.json" } } }))
+
+    expect(parseDepcruiseJson(json)).toEqual({ cruised: true, failures: [] })
+  })
+
+  it("keeps the violations of the files it did analyze when it left others out", () => {
+    const json = JSON.stringify(report([domainToInfra], withoutTypescript))
+
+    expect(parseDepcruiseJson(json)).toMatchObject({
+      failures: [{ title: "domain-not-to-infrastructure" }],
+      incomplete: expect.stringContaining("did not analyze every source"),
+    })
+  })
+
+  it("tells a run that left out the imports of JSDoc, which only TypeScript reads, even with another compiler", () => {
+    const issues = ["missing-tsc-transpiler"]
+    const json = JSON.stringify(report([], { issues, readsTypescript: true, optionsUsed: { detectJSDocImports: true } }))
+
+    expect(parseDepcruiseJson(json).incomplete).toContain("asks for TypeScript (detectJSDocImports)")
+  })
+
+  it("reads the imports of JSDoc with TypeScript, whatever other compiler is missing", () => {
+    const json = JSON.stringify(report([], { issues: ["missing-swc-transpiler"], readsTypescript: true, optionsUsed: { detectJSDocImports: true, parser: "swc" } }))
+
+    expect(parseDepcruiseJson(json)).toEqual({ cruised: true, failures: [] })
+  })
+
+  it("reads a JavaScript project whose configuration asks for no TypeScript compiler", () => {
+    expect(parseDepcruiseJson(JSON.stringify(report([], { issues: [] })))).toEqual({ cruised: true, failures: [] })
+    expect(parseDepcruiseJson(JSON.stringify(report([], { issues: ["missing-babel-transpiler"] })))).toEqual({ cruised: true, failures: [] })
   })
 
   it("gives nothing for a report that is not dependency-cruiser's JSON", () => {
@@ -313,6 +391,47 @@ describe("a depcruise check at edit", () => {
     expect(outcomes.map((outcome) => outcome.status)).toEqual(["passed"])
   })
 
+  it("shows the violations of the edited file and that others were left out, without the TypeScript compiler", async () => {
+    const { deps } = depcruiseDeps({ exitCode: 0, report: report([domainToInfra], withoutTypescript) })
+
+    const outcomes = await runEditChecks(dir, { checks: [depcruiseEdit] }, ["src/domain/order.ts"], deps)
+
+    expect(formatOutcomes(outcomes)).toBe(
+      [
+        "✗ depcruise · domain-not-to-infrastructure",
+        "",
+        "  src/domain/order.ts depends on src/infrastructure/order-repository.ts",
+        "    at src/domain/order.ts",
+        "",
+        "✗ depcruise · dependency-cruiser did not analyze every source: its configuration asks for TypeScript (tsPreCompilationDeps), and the project has no version it supports. Install one, such as typescript@5",
+        "",
+        "Fix these problems before continuing.",
+        "",
+      ].join("\n"),
+    )
+  })
+
+  it("fails without the TypeScript compiler, though the violations are all in files the edit did not change", async () => {
+    const { deps } = depcruiseDeps({ exitCode: 0, report: report([domainToInfra], withoutTypescript) })
+
+    const outcomes = await runEditChecks(dir, { checks: [depcruiseEdit] }, ["src/application/place-order.ts"], deps)
+
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(["failed"])
+    expect(formatOutcomes(outcomes)).toContain(
+      "✗ depcruise · the command exited 0 but dependency-cruiser did not analyze every source: its configuration asks for TypeScript (tsPreCompilationDeps), and the project has no version it supports. Install one, such as typescript@5",
+    )
+  })
+
+  it("says which compiler is missing when the command also fails, as one that does more than run dependency-cruiser", async () => {
+    const { deps } = depcruiseDeps({ exitCode: 2, report: report([domainToInfra], withoutTypescript) })
+
+    const outcomes = await runEditChecks(dir, { checks: [depcruiseEdit] }, ["src/application/place-order.ts"], deps)
+
+    expect(formatOutcomes(outcomes)).toContain(
+      "✗ depcruise · the command failed (exit code 2) and dependency-cruiser did not analyze every source: its configuration asks for TypeScript (tsPreCompilationDeps)",
+    )
+  })
+
   it("shows a cycle after an edit of any of its modules, not only the one dependency-cruiser names", async () => {
     const cycle: Violation = {
       type: "cycle",
@@ -391,6 +510,30 @@ describe("a depcruise check at task end", () => {
     expect(formatOutcomes(outcomes)).toContain(
       "✗ depcruise · the command exited 0 but dependency-cruiser analyzed no source: it found no module, or no TypeScript compiler it supports",
     )
+  })
+
+  it.each([
+    ["the report of an earlier run", { readFresh: () => ({ found: true, failures: [], incomplete: "left files out" }) }],
+    [
+      "a recheck",
+      { recheck: () => "recheck", read: () => ({ found: true, failures: [], incomplete: "left files out" }) },
+    ],
+  ])("never passes on %s that left files out", async (_what, reader: Partial<ReportReader>) => {
+    const { deps, launched } = depcruiseDeps({ exitCode: 0 })
+    deps.readers = { ...deps.readers, depcruise: { ...depcruiseReader, ...reader } }
+
+    const outcomes = await runTaskEndChecks(dir, { checks: [depcruiseEdit] }, deps, { changedOnly: true })
+
+    expect(launched).toContain(RUN)
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(["failed"])
+  })
+
+  it("says which compiler is missing when dependency-cruiser left out every file, as in a project with only TypeScript", async () => {
+    const { deps } = depcruiseDeps({ exitCode: 0, report: report([], { totalCruised: 0, ...withoutTypescript }) })
+
+    const outcomes = await runTaskEndChecks(dir, { checks: [depcruiseEdit] }, deps)
+
+    expect(formatOutcomes(outcomes)).toContain("asks for TypeScript (tsPreCompilationDeps)")
   })
 })
 
