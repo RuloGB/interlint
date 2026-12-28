@@ -192,6 +192,15 @@ describe("an interlint.yaml that should be there or is wrong", () => {
     expect(next.stderr).toContain("interlint.yaml not found")
   })
 
+  it("is not reported when only someone's own interlint check saw it", async () => {
+    writeConfig(FAILING)
+    expect((await run(["check"], {})).exitCode).toBe(1)
+    expect((await run(["check", "--when", "edit", "--file", "src/main/java/Order.java"], {})).exitCode).toBe(0)
+    rmSync(join(projectDir, "interlint.yaml"))
+
+    for (const agent of Object.keys(INPUTS)) expect(await run(["hook", agent, "stop"], INPUTS[agent]!())).toEqual(SILENT)
+  })
+
   it.each(Object.keys(INPUTS))("%s: is still reported after init, which says so, until init --force starts over", async (agent) => {
     writeFileSync(join(projectDir, "pom.xml"), "<project><modelVersion>4.0.0</modelVersion></project>")
     writeConfig(FAILING)
@@ -266,8 +275,13 @@ describe("an interlint.yaml that should be there or is wrong", () => {
 describe("an agent that runs in a folder inside the project", () => {
   const inside = () => join(projectDir, "src", "main", "java")
   const PATCH = { command: "*** Begin Patch\n*** Update File: Order.java\n@@\n-a\n+b\n*** End Patch" }
+  /** What the agents that may give a path relative to the session's folder give for `Order.java`. */
+  const RELATIVE: Record<string, object> = {
+    codex: { tool_input: PATCH },
+    copilot: { toolArgs: { path: "Order.java", old_str: "a", new_str: "b" } },
+  }
   /** The input of each agent when its session runs in the folder of `Order.java`. */
-  const insideInput = (agent: string) => ({ ...INPUTS[agent]!(), cwd: inside(), ...(agent === "codex" ? { tool_input: PATCH } : {}) })
+  const insideInput = (agent: string) => ({ ...INPUTS[agent]!(), cwd: inside(), ...RELATIVE[agent] })
 
   beforeEach(() => {
     mkdirSync(inside(), { recursive: true })

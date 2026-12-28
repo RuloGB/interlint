@@ -67,9 +67,14 @@ export function isSetUp(projectDir: string, { loadConfig, setUps }: CheckProject
   }
 }
 
-/** Keeps that a project is set up, once `isSetUp` says so, to tell later that it lost its `interlint.yaml`. */
-export function recordSetUp(projectDir: string, { setUps }: CheckProjectDeps): void {
-  if (setUps?.has(projectDir) === false) setUps.add(projectDir)
+/**
+ * The first step of an agent's hook: whether it goes on in the project, which `isSetUp` answers. When it does, it keeps
+ * that the project is set up, so a later hook can tell that its `interlint.yaml` went away.
+ */
+export function enterProject(projectDir: string, deps: CheckProjectDeps): boolean {
+  if (!isSetUp(projectDir, deps)) return false
+  if (deps.setUps?.has(projectDir) === false) deps.setUps.add(projectDir)
+  return true
 }
 
 /** When the agent's session starts: keeps the protected files as they are, so its task end can tell what it changed. */

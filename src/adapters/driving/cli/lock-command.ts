@@ -29,6 +29,7 @@ const SHELLS: readonly ShellCommand["shell"][] = ["powershell", "bash"]
  */
 export async function lock(args: string[], io: Io, deps: LockDeps): Promise<number> {
   const { values } = parseLockArgs(args)
+  // Only the lock is the project's: the command still runs in the folder the agent started it in.
   const projectDir = agentProjectDir(resolve(io.cwd, values.cwd ?? "."), deps.checking)
   if (values.command !== undefined) return runCommand(projectDir, values, io, deps)
   if (values.shell !== undefined || values["shell-path"] !== undefined) throw new UsageError("--shell and --shell-path go with --command")

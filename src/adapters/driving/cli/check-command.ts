@@ -3,10 +3,9 @@ import { parseArgs } from "node:util"
 import { type CheckProjectDeps, checkProject, startSession } from "../../../application/checking/check-project.js"
 import { protectedAmong } from "../../../application/checking/protected-files.js"
 import {
+  enterProject,
   type FeedbackDeps,
-  isSetUp,
   pauseSession,
-  recordSetUp,
   resumeSession,
   subagentCheckFiles,
   subagentStart,
@@ -24,16 +23,17 @@ export async function check(args: string[], io: Io, deps: CheckProjectDeps, feed
   const files = values.file ?? []
   const agent = values["agent-context"] === true && io.stdin ? agentContextOf(await io.stdin()) : undefined
   const givenDir = resolve(io.cwd, values.cwd ?? ".")
-  // Run by hand, it checks the folder it is given. The OpenCode plugin gives the one its session runs in.
+  // Run by hand, it checks the folder it is given. The OpenCode plugin gives the one its session runs in, and only the
+  // plugin gives a context or runs `pre-edit`, which has none.
   const projectDir = agent !== undefined || when === "pre-edit" ? agentProjectDir(givenDir, deps) : givenDir
   const rootSession = values["root-session"]
-  const setUp = isSetUp(projectDir, deps)
-  if (setUp) recordSetUp(projectDir, deps)
+  // Asked only on the plugin's calls: a check run by hand keeps nothing about the project.
+  const enter = () => enterProject(projectDir, deps)
   if (when === "session-start" || when === "pre-edit") {
-    return setUp ? forPlugin(when, agent, values.file ?? [], io, projectDir, deps) : EXIT.passed
+    return enter() ? forPlugin(when, agent, values.file ?? [], io, projectDir, deps) : EXIT.passed
   }
   if (when === "pause" || when === "resume" || when === "turn-start") return await pauseForPlugin(when, agent, projectDir, feedback)
-  if (when === "subagent-start") return subagentForPlugin(values, agent, projectDir, feedback, setUp)
+  if (when === "subagent-start") return subagentForPlugin(values, agent, projectDir, feedback, enter)
   if (when !== "edit" && when !== "task-end") throw new UsageError(`--when must be edit or task-end (got "${when}")`)
   if (when === "edit" && files.length === 0) throw new UsageError("--when edit needs at least one --file <path>")
   if (when === "edit" && values.changed === true) throw new UsageError("--changed is only valid with --when task-end")
@@ -42,7 +42,7 @@ export async function check(args: string[], io: Io, deps: CheckProjectDeps, feed
   const lines = parseLines(values.lines, files.length, when)
   const asked = values.asked === true
   // Only the OpenCode plugin gives the context: run by hand, a missing interlint.yaml is an error.
-  if (agent !== undefined && !setUp) return EXIT.passed
+  if (agent !== undefined && !enter()) return EXIT.passed
 
   // Files given but all outside the project hold no project, so nothing runs for them.
   let taskEndFiles = files.length > 0 ? projectFiles(io.cwd, projectDir, files) : undefined
@@ -140,13 +140,13 @@ function subagentForPlugin(
   agent: AgentContext | undefined,
   projectDir: string,
   deps: FeedbackDeps,
-  setUp: boolean,
+  enter: () => boolean,
 ): number {
   for (const option of ["file", "lines", "changed", "since-start", "asked"] as const) {
     if (values[option] !== undefined) throw new UsageError(`--when subagent-start does not take --${option}`)
   }
   const subagent = subagentOf(agent, values["root-session"], "--when subagent-start")
-  if (setUp) subagentStart(projectDir, subagent, deps)
+  if (enter()) subagentStart(projectDir, subagent, deps)
   return EXIT.passed
 }
 

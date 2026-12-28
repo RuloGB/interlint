@@ -1,10 +1,9 @@
 import { resolve } from "node:path"
 import {
   afterEdit,
+  enterProject,
   type FeedbackDeps,
-  isSetUp,
   mainStop,
-  recordSetUp,
   sessionStart,
   subagentStart,
   subagentStop,
@@ -60,10 +59,7 @@ export async function codexHook(args: string[], io: Io, deps: FeedbackDeps): Pro
     const context = contextOf(input)
 
     // The user's marks pause the session also before it has checks.
-    if (event !== "user-prompt") {
-      if (!isSetUp(projectDir, deps.checking)) return CODEX_HOOK_EXIT.pass
-      recordSetUp(projectDir, deps.checking)
-    }
+    if (event !== "user-prompt" && !enterProject(projectDir, deps.checking)) return CODEX_HOOK_EXIT.pass
 
     // Codex also starts it for each subagent, with the session's ID: the fingerprint is kept only once.
     if (event === "session-start") {

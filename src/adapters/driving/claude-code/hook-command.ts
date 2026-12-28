@@ -2,10 +2,9 @@ import { resolve } from "node:path"
 import {
   afterEdit,
   beforeEdit,
+  enterProject,
   type FeedbackDeps,
-  isSetUp,
   mainStop,
-  recordSetUp,
   sessionStart,
   subagentStart,
   subagentStop,
@@ -78,10 +77,7 @@ export async function hook(args: string[], io: Io, deps: FeedbackDeps): Promise<
     const context = () => contextOf(input, deps)
 
     // The user's marks pause the session also before it has checks.
-    if (event !== "user-prompt") {
-      if (!isSetUp(projectDir, deps.checking)) return HOOK_EXIT.pass
-      recordSetUp(projectDir, deps.checking)
-    }
+    if (event !== "user-prompt" && !enterProject(projectDir, deps.checking)) return HOOK_EXIT.pass
 
     if (event === "session-start") {
       sessionStart(projectDir, context(), deps)
