@@ -17,8 +17,10 @@ concurrency:
 
 jobs:
   test:
-    name: macos-latest
-    runs-on: macos-latest
+    name: macos-15-intel
+    # Intel, because GitHub is often out of Apple Silicon runners (macos-latest).
+    # GitHub plans to remove its Intel runners in August 2027: go back to macos-latest before then.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
 
