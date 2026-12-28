@@ -23,8 +23,15 @@ const { cmdFindsCommand, runCommand, shFindsCommand, toPlatformCommand } = await
   "../src/adapters/driven/process/command-runner.js"
 )
 
-/** A `Start-Process` that starts the program and then gives something that is not its process. */
-const LOSES_PROCESS = "function Start-Process { $null = Microsoft.PowerShell.Management\\Start-Process @args; New-Object psobject }"
+/** A `Start-Process` that starts the program and then gives something else, whose `WaitForExit` runs `body`. */
+const losesProcess = (body: string) =>
+  "function Start-Process { $null = Microsoft.PowerShell.Management\\Start-Process @args; " +
+  `New-Object psobject | Add-Member ScriptMethod WaitForExit { ${body} } -PassThru }`
+
+/** A `Start-Process` that comes back once the program has ended, as on a slow machine. */
+const COMES_BACK_LATE =
+  "function Start-Process { $process = Microsoft.PowerShell.Management\\Start-Process @args; " +
+  "while (-not $process.HasExited) { Start-Sleep -Milliseconds 50 }; $process }"
 
 describe("toPlatformCommand", () => {
   it("turns a leading ./ into .\\ on Windows, so cmd.exe finds mvnw.cmd", () => {
@@ -211,17 +218,29 @@ process.exit(process.argv.includes("fail") ? 3 : 0)
     })
 
     it.each([
-      ["cannot wait for it", "function Wait-Process { throw 'the process is gone' }", "the process is gone"],
-      ["cannot read its exit code", "function Wait-Process {}", "could not read the exit code"],
-    ])("runs mvnd only once, and fails with the reason, when PowerShell %s", async (_, waitProcess, reason) => {
+      ["cannot wait for it", "throw 'the process is gone'", "the process is gone"],
+      ["cannot read its exit code", "", "could not read the exit code"],
+    ])("runs mvnd only once, and fails with the reason, when PowerShell %s", async (_, waitForExit, reason) => {
       vi.stubEnv("COPILOT_CLI", "1")
-      powershell.prelude = `${LOSES_PROCESS}; ${waitProcess}`
+      powershell.prelude = losesProcess(waitForExit)
 
       const { exitCode, output } = await runCommand("mvnd count", project)
 
       expect(exitCode).not.toBe(0)
       expect(output).toContain(reason)
       await vi.waitFor(() => expect(readFileSync(join(project, "runs.txt"), "utf8")).toBe("run\n"), 5_000)
+    })
+
+    it.each([
+      ["mvnd verify", 0],
+      ["mvnd fail", 3],
+    ])("gives the result of %s when it ends before PowerShell waits for it", async (command, exitCode) => {
+      const outside = await runCommand(command, project)
+      vi.stubEnv("COPILOT_CLI", "1")
+      powershell.prelude = COMES_BACK_LATE
+
+      expect(await runCommand(command, project)).toEqual(outside)
+      expect(outside.exitCode).toBe(exitCode)
     })
 
     it("runs mvnd as elsewhere when the temporary folder cannot be written", async () => {
