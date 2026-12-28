@@ -52,7 +52,7 @@ No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`:
 5. Prove each one: count the violations the project already has. Add temporary files that break the rule, one per way of breaking it, and others with the correct code that looks most like it. The check must name all the first and none of the second. Correct it until it does, then delete them. Each time you widen a rule, prove it again with the correct code closest to what you added. Then run `interlint check`: the project's own checks must accept your new files before step 7 protects them. Without `interlint.yaml`, run the project's build instead.
 6. Read [references/interlint-config.md](references/interlint-config.md). For each check show the proof, the existing violations and when it would run, with the reason. Ask for approval, and wait. If there are violations, ask whether to accept them for now or to leave the check out until they are fixed.
 7. Write the approved linter rules in the real files: a check that already runs that linter needs nothing else. Add the approved checks to `interlint.yaml` and their files to `protected`. Without `interlint.yaml`, create it now. Delete the files of the rejected ones and the copy.
-8. Run `interlint doctor`, which runs no check, and then `interlint check`. Fix what your changes broke. If the user paused Interlint for step 7, ask them to resume it.
+8. Run `interlint doctor`, which runs no check, and then `interlint check`. When you added a tool, run the project's whole build too, such as `./mvnw verify`: it now includes the tool. Fix what your changes broke. If the user paused Interlint for step 7, ask them to resume it.
 
 ## Output Contract
 
