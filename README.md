@@ -119,7 +119,7 @@ Requires Node 22 or later and one of these:
 
 **No weakened rules.** Before the agent edits a file that defines your rules, such as the ArchUnit test or `checkstyle.xml`, you are asked whether it may. A change you did not approve, even one made from the terminal, blocks the task end. See [Protected files](docs/usage.md#protected-files).
 
-**From written rules to checks.** On a Maven project, the `interlint-rules` skill finds the rules of your `AGENTS.md` that no tool checks, writes an ArchUnit test or a script for each one you choose, proves that it works and adds it to `interlint.yaml` once you approve it. `init` installs it for your agent. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md).
+**From written rules to checks.** On a Maven project, the `interlint-rules` skill finds the rules of your `AGENTS.md` that no tool checks, writes an ArchUnit test, a linter rule or a script for each one you choose, proves that it works and adds it to `interlint.yaml` once you approve it. `init` installs it for your agent. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md).
 
 ## Make it fit your team
 

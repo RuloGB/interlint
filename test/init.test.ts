@@ -558,7 +558,15 @@ describe("interlint init --agent claude-code", () => {
 
 describe("the interlint-rules skill init installs", () => {
   const SHIPPED = join(import.meta.dirname, "..", "skills", "interlint-rules")
-  const FILES = ["SKILL.md", "assets/rule-script.mjs", "references/archunit.md", "references/interlint-config.md", "references/scripts.md"]
+  const FILES = [
+    "SKILL.md",
+    "assets/copy-project.mjs",
+    "assets/rule-script.mjs",
+    "references/archunit.md",
+    "references/interlint-config.md",
+    "references/maven-linters.md",
+    "references/scripts.md",
+  ]
   const CLAUDE = join(".claude", "skills", "interlint-rules")
   const SHARED = join(".agents", "skills", "interlint-rules")
   const TITLE = "Skill, for all your projects:\n"

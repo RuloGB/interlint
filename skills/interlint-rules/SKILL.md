@@ -1,6 +1,6 @@
 ---
 name: interlint-rules
-description: "Trigger: interlint-rules, enforce AGENTS.md rules, turn written rules into checks. Finds the rules no tool checks, writes ArchUnit tests or scripts for them and adds them to interlint.yaml."
+description: "Trigger: interlint-rules, enforce AGENTS.md rules, turn written rules into checks. Finds the rules no tool checks, writes them as ArchUnit tests, linter rules or scripts and adds them to interlint.yaml."
 license: MIT
 metadata:
   author: "RuloGB"
@@ -11,7 +11,7 @@ metadata:
 
 ## Activation Contract
 
-Load it when the user wants the rules written in `AGENTS.md` checked by Interlint, or asks which ones nobody checks. This version covers Maven projects, with ArchUnit tests and scripts.
+Load it when the user wants the rules written in `AGENTS.md` checked by Interlint, or asks which ones nobody checks. This version covers Maven projects, with ArchUnit tests, Checkstyle, PMD and SpotBugs rules, and scripts.
 
 ## Hard Rules
 
@@ -21,7 +21,8 @@ Load it when the user wants the rules written in `AGENTS.md` checked by Interlin
 - Change `interlint.yaml` and protected files as [references/interlint-config.md](references/interlint-config.md#change-a-protected-file) says for your client. Never change them from the shell.
 - Never add a frozen ArchUnit store, such as `archunit_store/`, to `protected`: ArchUnit rewrites it when a violation is fixed, and that would block the task.
 - Never say a check works without having seen it report the bad examples and accept the good ones. A false alarm blocks the agent for correct code. Violations the project already has do not replace either.
-- Add a dependency or plugin only after the user agrees.
+- Accept only the violations you counted, each by its place: never a whole rule, file or package.
+- Add a dependency or plugin only after the user agrees, and with the approved rules only.
 
 ## Decision Gates
 
@@ -29,12 +30,13 @@ Load it when the user wants the rules written in `AGENTS.md` checked by Interlin
 |---|---|
 | An existing check already covers it | Name that check; write nothing |
 | Shows in the compiled code: dependencies, calls, annotations, names | ArchUnit: [references/archunit.md](references/archunit.md) |
-| Shows in files ArchUnit cannot see: comments, SQL, names, two files that must agree | Script: [references/scripts.md](references/scripts.md) |
+| Shows in one Java file: Javadoc, sizes, how a declaration is written, what a method does inside | Checkstyle or PMD: [references/maven-linters.md](references/maven-linters.md) |
+| Is a bug SpotBugs already detects, in a build that runs it | Turn on its detector: [references/maven-linters.md](references/maven-linters.md) |
+| Shows in what no tool above sees: comments, SQL, file names, two files that must agree | Script: [references/scripts.md](references/scripts.md) |
 | Asks for a command before finishing, such as the tests | That command as a check, with no script |
 | Forbids changing some files | Add them to `protected` |
 | Forbids skipping the linters, as with `-Dcheckstyle.skip`, `-Dpmd.skip` or `-Dspotbugs.skip` | Never a check, whole or as part of another. Interlint runs the linters, so the agent runs only the tests of the code it changed, without them. Tell the user the rule goes against that, and give a line to replace it |
 | Asks to run the tests with those options, without the linters | It is right. Leave it as text and suggest no change |
-| Fits Checkstyle, PMD or SpotBugs better | Recommend it; this version does not write it |
 | Leaves no trace in the files, or is a matter of judgement | Leave it as text and say why |
 
 No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`: ask the user to run `interlint init --agent <client>` first, with `claude-code`, `codex`, `copilot` or `opencode`.
@@ -44,18 +46,19 @@ No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`:
 1. Read `AGENTS.md`, the nested ones and the files they send to. Read `interlint.yaml`, the build, the `@ArchTest` classes and the linters' rule files.
 2. Show one table with every rule: the rule, its state (checked, can be checked, stays as text) and the check or the reason. Name each missing tool and the rules it would cover.
 3. Ask which rules to turn into checks, and wait.
-4. Write each chosen check, following its reference. Leave `interlint.yaml` as it is.
+4. Write each chosen check, following its reference. Leave `interlint.yaml` and every protected file as they are: a linter rule goes in a temporary copy of the project, where step 5 proves it.
 5. Prove each one: count the violations the project already has. Add temporary files that break the rule, one per way of breaking it, and others with the correct code that looks most like it. The check must name all the first and none of the second. Correct it until it does, then delete them. Then run `interlint check`: the project's own checks must accept your new files before step 7 protects them.
 6. Read [references/interlint-config.md](references/interlint-config.md). For each check show the proof, the existing violations and when it would run, with the reason. Ask for approval, and wait. If there are violations, ask whether to accept them for now or to leave the check out until they are fixed.
-7. Add the approved checks to `interlint.yaml` and their files to `protected`. Delete the files of the rejected ones.
+7. Add the approved checks to `interlint.yaml` and their files to `protected`. Write the approved linter rules in the real files: a check that already runs that linter needs nothing else. Delete the files of the rejected ones and the copy.
 8. Run `interlint doctor`, which runs no check, and then `interlint check`. Fix what your changes broke. If the user paused Interlint for step 7, ask them to resume it.
 
 ## Output Contract
 
-End with: the checks added, with when each runs; the violations accepted; the rules left as text, with the reason; the tools recommended; and the result of `interlint doctor` and `interlint check`. Remind the user to commit the new files.
+End with: the checks and linter rules added, with when each runs; the violations accepted; the rules left as text, with the reason; the tools recommended; and the result of `interlint doctor` and `interlint check`. Remind the user to commit the new files.
 
 ## References
 
 - [references/archunit.md](references/archunit.md): where the test goes, how to prove it, freezing.
+- [references/maven-linters.md](references/maven-linters.md): which linter to use, the copy, accepted violations, installing one. The copy is made with [assets/copy-project.mjs](assets/copy-project.mjs).
 - [references/scripts.md](references/scripts.md): the script's contract. Start from [assets/rule-script.mjs](assets/rule-script.mjs).
 - [references/interlint-config.md](references/interlint-config.md): when a check runs and what to protect.

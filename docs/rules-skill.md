@@ -24,10 +24,10 @@ You can also ask for it in your own words, such as "use interlint-rules to check
 ## What it does
 
 1. **It shows a table with every rule:** the ones a tool already checks, the ones that can be checked and the ones that stay as text, with the reason. It also names the tools you are missing and the rules they would cover.
-2. **You choose which rules to turn into checks.** It writes an ArchUnit test for what shows in the compiled code, such as "never call `LocalDateTime.now()` without a `Clock`", and a script for what only shows in the files, such as the names of your SQL migrations. The scripts go to `scripts/interlint/`, one per rule.
-3. **It proves each check:** it must report the bad examples and accept the good ones, all temporary. The good ones are the correct code closest to the bad, so the check does not block your agent for nothing. It also counts how many times your project already breaks the rule.
+2. **You choose which rules to turn into checks.** It writes an ArchUnit test for what shows in the compiled code, such as "never call `LocalDateTime.now()` without a `Clock`", a Checkstyle or PMD rule for what shows in one source file, such as "never call a repository inside a loop", and a script for what only shows in the files, such as the names of your SQL migrations. The scripts go to `scripts/interlint/`, one per rule. For a bug SpotBugs already detects, it turns its detector on.
+3. **It proves each check:** it must report the bad examples and accept the good ones, all temporary. The good ones are the correct code closest to the bad, so the check does not block your agent for nothing. It also counts how many times your project already breaks the rule. A Checkstyle, PMD or SpotBugs rule is proven in a temporary copy of your project, because its configuration is usually [protected](usage.md#protected-files): the real file changes once, when you approve the rule.
 4. **You approve each check** and when it runs: after edits or at task end. Nothing is turned on before that.
-5. **It adds the approved checks** to `interlint.yaml` and their files to [`protected:`](usage.md#protected-files), and runs `interlint doctor` and `interlint check`.
+5. **It adds the approved checks** to `interlint.yaml` and their files to [`protected:`](usage.md#protected-files), writes the approved linter rules in your configuration, and runs `interlint doctor` and `interlint check`.
 
 The skill uses your agent's model, which can misread a rule: read each check before you approve it. Once approved, a check runs without AI. The skill never edits `AGENTS.md` and does not fix the violations it finds.
 
@@ -50,7 +50,12 @@ You can accept them for now, so only new ones block the agent:
 
 - An ArchUnit rule is frozen with `FreezingArchRule`. ArchUnit removes the violations that get fixed from its store, `archunit_store/` by default. In `protected:`, that change would block the task, so the skill leaves the store out. Interlint does not warn when an agent adds violations to it: look at its changes in review.
 - A script gets a list beside it, such as `scripts/interlint/migration-names.known.txt`. When you fix one of its violations, delete its line.
+- A Checkstyle, PMD or SpotBugs rule names each method that breaks it, in the linter's own configuration. A new violation in another method blocks; one more in the same method does not. When you fix one, delete its entry.
+
+## Linters you do not have
+
+When a rule needs ArchUnit, Checkstyle or PMD and your build does not run it, the skill says which rules it would cover. If you accept, it adds the tool to your `pom.xml` with only the rules you approved. That changes the build of your whole team, so look at it in review. SpotBugs is only recommended.
 
 ## Limits
 
-It covers Maven projects, with ArchUnit tests and scripts. It recommends Checkstyle, PMD or SpotBugs when they fit a rule better, but does not write their rules yet. In a project without Maven it gives only the table.
+It covers Maven projects, with ArchUnit tests, Checkstyle, PMD and SpotBugs rules, and scripts. It writes no new SpotBugs detector and changes no configuration shared from outside the project, such as that of an external parent. In a project without Maven it gives only the table.

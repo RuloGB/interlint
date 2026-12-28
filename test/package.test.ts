@@ -33,9 +33,11 @@ describe("the npm package", () => {
         "integrations/opencode/interlint/index.ts",
         "package.json",
         "skills/interlint-rules/SKILL.md",
+        "skills/interlint-rules/assets/copy-project.mjs",
         "skills/interlint-rules/assets/rule-script.mjs",
         "skills/interlint-rules/references/archunit.md",
         "skills/interlint-rules/references/interlint-config.md",
+        "skills/interlint-rules/references/maven-linters.md",
         "skills/interlint-rules/references/scripts.md",
       ]),
     )

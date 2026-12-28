@@ -65,20 +65,43 @@ describe("the interlint-rules skill", () => {
   })
 
   it("shows checks this version of Interlint accepts", () => {
-    const blocks = ["archunit", "interlint-config", "scripts"].flatMap((name) =>
+    const blocks = ["archunit", "interlint-config", "maven-linters", "scripts"].flatMap((name) =>
       [...readFileSync(join(SKILL_DIR, "references", `${name}.md`), "utf8").replaceAll("\r\n", "\n").matchAll(/```yaml\n([\s\S]+?)```/g)].map(
         ([, block]) => block!,
       ),
     )
     const checks = blocks.filter((block) => !block.startsWith("protected:")).map((block) => (block.startsWith("checks:") ? block : `checks:\n${block}`))
     const protectedLists = blocks.filter((block) => block.startsWith("protected:"))
-    expect(checks.length).toBe(3)
+    expect(checks.length).toBe(4)
     expect(protectedLists.length).toBe(1)
 
     for (const block of [...checks, `${checks[0]}${protectedLists[0]}`]) {
       writeFile("interlint.yaml", block)
       expect(() => loadConfig(projectDir)).not.toThrow()
     }
+  })
+})
+
+describe("the copy of the project the interlint-rules skill proves linter rules in", () => {
+  let copy = ""
+
+  afterEach(() => {
+    if (copy !== "") rmSync(copy, { recursive: true, force: true })
+    copy = ""
+  })
+
+  it("holds the project as it is, without build output, dependencies, history or secrets", () => {
+    const copied = ["pom.xml", "config/checkstyle/checkstyle.xml", "orders/pom.xml", "src/main/java/shop/target/Goal.java"]
+    const left = ["target/pmd.xml", "orders/target/pmd.xml", "web/node_modules/a/index.js", ".git/HEAD", ".env", "web/.env.local"]
+    for (const path of [...copied, ...left]) writeFile(path, path)
+
+    const { status, stdout } = spawnSync(process.execPath, [join(SKILL_DIR, "assets", "copy-project.mjs")], { cwd: projectDir, encoding: "utf8" })
+    copy = stdout.trim()
+
+    expect(status).toBe(0)
+    expect(copy).not.toBe(projectDir)
+    for (const path of copied) expect(readFileSync(join(copy, path), "utf8")).toBe(path)
+    for (const path of left) expect(existsSync(join(copy, path)), path).toBe(false)
   })
 })
 
