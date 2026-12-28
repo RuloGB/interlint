@@ -41,6 +41,8 @@ export type ProjectScanner = (rootDir: string) => MavenProject[]
 export interface NpmScan {
   /** False when the root is a Maven project: none is looked for inside one (decision 55). */
   searched: boolean
+  /** Whether a directory it looked in has a `package.json`: an npm project, with those tools or without them. */
+  present: boolean
   /** The root itself when it is one, or else each one below it, sorted by directory. */
   projects: NpmProject[]
   /**

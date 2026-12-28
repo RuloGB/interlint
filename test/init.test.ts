@@ -153,6 +153,31 @@ describe("interlint init in a project without linters", () => {
     expect(existsSync(join(projectDir, ".codex", "hooks.json"))).toBe(true)
   })
 
+  it.each([["package.json"], ["web/package.json"], ["packages/apps/web/package.json"]])("does the same in an npm project, with %s", async (manifest) => {
+    rmSync(join(projectDir, "pom.xml"))
+    writeFile(manifest, '{"devDependencies":{"typescript":"^5.9.0"}}')
+
+    const { exitCode, stdout, stderr } = await run("init", "--agent", "claude-code")
+
+    expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+    expect(stdout).toContain("No checks yet:")
+    expect(stdout).toContain(PROMPT.join("\n"))
+    expect(existsSync(join(projectDir, ".claude", "settings.json"))).toBe(true)
+    expect(existsSync(join(homeDir, ".claude", "skills", "interlint-rules", "SKILL.md"))).toBe(true)
+    expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
+  })
+
+  it.each([["dist/package.json"], ["node_modules/a/package.json"], [".cache/package.json"], ["a/b/c/d/package.json"]])(
+    "is no project with only %s",
+    async (manifest) => {
+      rmSync(join(projectDir, "pom.xml"))
+      writeFile(manifest, "{}")
+
+      expect((await run("init", "--agent", "claude-code")).exitCode).toBe(2)
+      expect(existsSync(join(projectDir, ".claude"))).toBe(false)
+    },
+  )
+
   it("names a package.json it cannot read, since a linter may be there", async () => {
     rmSync(join(projectDir, "pom.xml"))
     writeFile("orders/pom.xml", "<project/>\n")
@@ -407,7 +432,7 @@ describe("interlint init", () => {
     expect(exitCode).toBe(2)
     expect(stdout).toBe("")
     expect(stderr).toBe(
-      "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n",
+      "interlint: nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.\n",
     )
     expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
   })
@@ -732,7 +757,7 @@ describe("the interlint-rules skill init installs", () => {
 
     const result = initProject(projectDir, { agent: "codex", force: false }, {
       scan: scanMavenProjects,
-      scanNpm: () => ({ searched: false, projects: [], unreadable: [] }),
+      scanNpm: () => ({ searched: false, present: false, projects: [], unreadable: [] }),
       files: diskProjectFiles,
       config: yamlConfigFile,
       agents: { opencode: agentFile, "claude-code": agentFile, copilot: agentFile, codex: agentFile },
@@ -1625,14 +1650,14 @@ describe("interlint init in a multi-module project", () => {
     })
   })
 
-  it("treats the root as the project, as before, when the workspace holds no Maven project", async () => {
-    writeFile("web/package.json", "{}")
+  it("treats the root as the project, as before, when the workspace holds no project", async () => {
+    writeFile("docs/README.md", "")
 
     expect(await run("init", "--agent", "opencode")).toEqual({
       exitCode: 2,
       stdout: "",
       stderr:
-        "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n",
+        "interlint: nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.\n",
     })
     expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
   })
@@ -1690,18 +1715,22 @@ describe("interlint init with ESLint", () => {
 
   it.each([
     ["package.json does not list eslint", () => (writeFile("package.json", '{"devDependencies":{"typescript":"^5.6.0"}}'), writeFile("eslint.config.js", ""))],
-    ["there is no package.json", () => writeFile("eslint.config.js", "")],
     ["the configuration is the older .eslintrc", () => (writeFile("package.json", '{"devDependencies":{"eslint":"^8.57.0"}}'), writeFile(".eslintrc.json", "{}"))],
-  ])("writes nothing when %s", async (_case, arrange) => {
+  ])("writes no check when %s", async (_case, arrange) => {
     arrange()
 
-    expect(await run("init", "--agent", "opencode")).toEqual({
-      exitCode: 2,
-      stdout: "",
-      stderr:
-        "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n",
-    })
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
+
+    expect(exitCode).toBe(0)
+    expect(stdout).toContain("No checks yet:")
     expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
+  })
+
+  it("writes nothing when there is no package.json", async () => {
+    writeFile("eslint.config.js", "")
+
+    expect(await run("init", "--agent", "opencode")).toEqual({ exitCode: 2, stdout: "", stderr: "interlint: nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.\n" })
+    expect(existsSync(join(projectDir, PLUGIN_COPY))).toBe(false)
   })
 
   it("installs the agent's files for a project with only an eslint check", async () => {
@@ -1800,7 +1829,7 @@ describe("interlint init with ESLint", () => {
       exitCode: 2,
       stdout: "",
       stderr:
-        "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n",
+        "interlint: nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.\n",
     })
 
     eslintProject("packages/web")
@@ -1878,12 +1907,10 @@ describe("interlint init with ESLint", () => {
     writeFile("apps/web/eslint.config.mjs", "")
     writeFile("docs/package.json", "{")
 
-    expect(await run("init", "--agent", "opencode")).toEqual({
-      exitCode: 2,
-      stdout: "",
-      stderr:
-        "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either: package.json and apps/web/package.json are not valid JSON. Nothing was written.\n",
-    })
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
+
+    expect(exitCode).toBe(0)
+    expect(stdout).toContain("package.json and apps/web/package.json are not valid JSON, so Interlint could not look for a linter there.\n")
   })
 
   it("still writes the checks of the other projects next to a package.json it cannot read", async () => {
@@ -1900,7 +1927,7 @@ describe("interlint init with dependency-cruiser", () => {
   const DEPCRUISE_RUN = "npx --no -- depcruise . -T json --output-to node_modules/.cache/interlint/depcruise.json"
   const ESLINT_RUN = "npx --no -- eslint -f json -o node_modules/.cache/interlint/eslint.json ."
   const NOTHING_TO_CHECK =
-    "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n"
+    "interlint: nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.\n"
 
   /** An npm project that lists dependency-cruiser and has its configuration, in `dir` (`""` is the root). */
   function depcruiseProject(dir: string, config = ".dependency-cruiser.cjs", devDependencies: Record<string, string> = {}) {
@@ -1972,12 +1999,21 @@ describe("interlint init with dependency-cruiser", () => {
       () => (writeFile("package.json", '{"devDependencies":{"typescript":"^5.9.0"}}'), writeFile(".dependency-cruiser.cjs", "")),
     ],
     ["there is no configuration", () => writeFile("package.json", '{"devDependencies":{"dependency-cruiser":"^18.7.0"}}')],
-    ["there is no package.json", () => writeFile(".dependency-cruiser.cjs", "")],
-  ])("writes nothing when %s", async (_case, arrange) => {
+  ])("writes no check when %s", async (_case, arrange) => {
     arrange()
 
-    expect(await run("init", "--agent", "opencode")).toEqual({ exitCode: 2, stdout: "", stderr: NOTHING_TO_CHECK })
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
+
+    expect(exitCode).toBe(0)
+    expect(stdout).toContain("No checks yet:")
     expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
+  })
+
+  it("writes nothing when there is no package.json", async () => {
+    writeFile(".dependency-cruiser.cjs", "")
+
+    expect(await run("init", "--agent", "opencode")).toEqual({ exitCode: 2, stdout: "", stderr: NOTHING_TO_CHECK })
+    expect(existsSync(join(projectDir, PLUGIN_COPY))).toBe(false)
   })
 
   it("still writes the eslint checks of the packages below a root with dependency-cruiser alone", async () => {
@@ -2000,7 +2036,7 @@ describe("interlint init with dependency-cruiser", () => {
     writeFile("package.json", "{")
     writeFile(".dependency-cruiser.cjs", "")
 
-    expect((await run("init", "--agent", "opencode")).stderr).toContain("was found either: package.json is not valid JSON. Nothing was written.")
+    expect((await run("init", "--agent", "opencode")).stdout).toContain("package.json is not valid JSON, so Interlint could not look for a linter there.\n")
   })
 })
 

@@ -47,8 +47,8 @@ export interface InitRequest {
 export type SkillResult = { label: string } & ({ status: "written" | "unchanged" } | { status: "failed"; failure: string })
 
 export type InitResult =
-  /** No Maven project and no npm project with a linter was found, so nothing was written. */
-  | { status: "no-project"; unreadable: string[] }
+  /** No Maven project and no npm project was found, so nothing was written. */
+  | { status: "no-project" }
   | {
       status: "written"
       projects: ScannedProject[]
@@ -77,9 +77,7 @@ export function initProject(projectDir: string, { agent, force }: InitRequest, d
   const projects = scannedProjects(deps.scan(projectDir), npm.projects)
   const checks = projects.flatMap(checksOf)
   // npm projects are looked for only without a pom.xml at the root, which the Maven scanner then gives alone.
-  if (checks.length === 0 && npm.searched && projects[0]?.dir === undefined) {
-    return { status: "no-project", unreadable: npm.unreadable }
-  }
+  if (checks.length === 0 && npm.searched && !npm.present && projects[0]?.dir === undefined) return { status: "no-project" }
 
   const protectedFiles = [...new Set(projects.filter((project) => checksOf(project).length > 0).flatMap(protectedOf))]
   const content = deps.config.render({ checks, ...(protectedFiles.length === 0 ? {} : { protected: protectedFiles }) })

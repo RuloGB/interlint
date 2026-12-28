@@ -31,9 +31,6 @@ import {
 import { EXIT, type Io, UsageError } from "./cli-io.js"
 
 const QUALITY_TOOLS: Record<QualityPlugin, string> = { checkstyle: "Checkstyle", pmd: "PMD", spotbugs: "SpotBugs" }
-/** What `init` looks for besides Maven projects, said when it found nothing at all. */
-const NO_NPM_PROJECT =
-  "No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either"
 
 /** Without an agent, `init` cannot tell where the hooks and the skill go. */
 const NO_AGENT = `init needs the agent you use. Run one of these:
@@ -54,7 +51,7 @@ export function init(args: string[], io: Io, deps: InitDeps): number {
 
   if (result.status === "no-project") {
     throw new UsageError(
-      `nothing to check: no pom.xml was found here or up to three levels below. ${noNpmProjectNote(result.unreadable)} Nothing was written.`,
+      "nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.",
     )
   }
   const detected = result.checks.length > 0
@@ -163,11 +160,6 @@ function nextStep(agentName: string, hasChecks: boolean): string[] {
  * wrote the file. `init` never trusts the hooks for the user.
  */
 const CODEX_TRUST_NOTE = `Codex runs these hooks only once you trust them: open Codex in this project and approve Interlint's hooks in /hooks.`
-
-/** That no npm project was found, with the `package.json` files that could not be read, since one may be why. */
-function noNpmProjectNote(unreadable: string[]): string {
-  return unreadable.length === 0 ? `${NO_NPM_PROJECT}.` : `${NO_NPM_PROJECT}: ${notValidJson(unreadable)}.`
-}
 
 function notValidJson(paths: string[]): string {
   return `${listOf(paths)} ${paths.length === 1 ? "is" : "are"} not valid JSON`

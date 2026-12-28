@@ -36,7 +36,7 @@ It ends with the next step: a prompt to paste in your agent, so the skill turns 
 
 ### A project without linters
 
-A Maven project may have its rules written in `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md` and no tool that checks them. `init` then sets up the agent, installs the skill and tells you what to do:
+A Maven or npm project may have its rules written in `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md` and no tool that checks them. `init` then sets up the agent, installs the skill and tells you what to do:
 
 ```text
 No checks yet: Interlint found no linter it knows in this project.
@@ -102,7 +102,7 @@ checks:
 - In an npm project with ESLint, it writes an `eslint` check that runs after each edit. See [ESLint](#eslint).
 - In an npm project with dependency-cruiser, it writes a `depcruise` check that runs after each edit. See [dependency-cruiser](#dependency-cruiser).
 - It lists the files that define your rules under `protected:`: the `@ArchTest` classes, the rule files the build's Checkstyle, PMD and SpotBugs settings name (`configLocation`, `suppressionsLocation`, `ruleset`, `excludeFilterFile`, `includeFilterFile`) when the project holds them (a path may start with `${project.basedir}`, `${maven.multiModuleProjectDirectory}` or `${session.executionRootDirectory}`; one with any other property is left out), and the ESLint and dependency-cruiser configuration. `pom.xml` and `package.json` stay out. See [Protected files](#protected-files).
-- Without a Maven project, or an npm project with ESLint or dependency-cruiser, it says so, writes nothing and exits with 2.
+- Without a `pom.xml` or a `package.json`, in the directory or up to three levels below it, it says so, writes nothing and exits with 2.
 - When the skill cannot be written, it says why. The checks work without it, so `init` still exits with 0. In a project without checks it exits with 2: correct the problem and run `init` again.
 - It prints what it detected and which files it wrote, left unchanged or kept. `--cwd <dir>` runs it on another directory.
 
