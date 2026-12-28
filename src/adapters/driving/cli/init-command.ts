@@ -118,7 +118,7 @@ function detectionLines(result: Written): string[] {
 /** Said when the project has no linter Interlint knows, and no `interlint.yaml` either. */
 const NO_CHECKS = [
   "No checks yet: Interlint found no linter it knows in this project.",
-  "The interlint-rules skill can create them from the rules in your AGENTS.md or CLAUDE.md.",
+  "The interlint-rules skill can create them from the rules in your AGENTS.md, CLAUDE.md or copilot-instructions.md.",
   "",
 ]
 
@@ -136,18 +136,20 @@ function skillLines(skill: SkillResult, hasChecks: boolean): string[] {
 function nextStep(agentName: string, hasChecks: boolean): string[] {
   return hasChecks
     ? [
-        "Next step: some rules of your AGENTS.md or CLAUDE.md may have no check yet.",
+        "Next step: some rules of your AGENTS.md, CLAUDE.md or copilot-instructions.md may have no check yet.",
         `Open ${agentName} in this project and paste this prompt:`,
         "",
-        "  Use the interlint-rules skill to find the rules in AGENTS.md or CLAUDE.md about",
-        "  the source code that no check covers, and turn them into checks.",
+        "  Use the interlint-rules skill to find the rules in AGENTS.md, CLAUDE.md or",
+        "  copilot-instructions.md about the source code that no check covers, and turn",
+        "  them into checks.",
         "",
       ]
     : [
         `Next step: open ${agentName} in this project and paste this prompt:`,
         "",
-        "  Use the interlint-rules skill to turn the rules in AGENTS.md or CLAUDE.md about",
-        "  the source code into checks, and set up Interlint in this project.",
+        "  Use the interlint-rules skill to turn the rules in AGENTS.md, CLAUDE.md or",
+        "  copilot-instructions.md about the source code into checks, and set up Interlint",
+        "  in this project.",
         "",
       ]
 }

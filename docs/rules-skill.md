@@ -1,6 +1,6 @@
 # Turn the rules of AGENTS.md into checks
 
-A rule that is only written in `AGENTS.md` or `CLAUDE.md` is a request: the agent may forget it. The `interlint-rules` skill finds the rules about your source code that no tool checks and writes the checks with you. It is one skill for every agent Interlint supports, and it works in a project that has no linter yet.
+A rule that is only written in `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md` is a request: the agent may forget it. The `interlint-rules` skill finds the rules about your source code that no tool checks and writes the checks with you. It is one skill for every agent Interlint supports, and it works in a project that has no linter yet.
 
 ## Start
 
@@ -8,15 +8,17 @@ A rule that is only written in `AGENTS.md` or `CLAUDE.md` is a request: the agen
 2. Open your agent in the project and paste the prompt `init` prints. In a project without linters:
 
    ```text
-   Use the interlint-rules skill to turn the rules in AGENTS.md or CLAUDE.md about
-   the source code into checks, and set up Interlint in this project.
+   Use the interlint-rules skill to turn the rules in AGENTS.md, CLAUDE.md or
+   copilot-instructions.md about the source code into checks, and set up Interlint
+   in this project.
    ```
 
    In a project with linters:
 
    ```text
-   Use the interlint-rules skill to find the rules in AGENTS.md or CLAUDE.md about
-   the source code that no check covers, and turn them into checks.
+   Use the interlint-rules skill to find the rules in AGENTS.md, CLAUDE.md or
+   copilot-instructions.md about the source code that no check covers, and turn
+   them into checks.
    ```
 
 3. Choose the rules, approve each check, and commit what it wrote. The project is ready: you do not run `init` again.
@@ -42,13 +44,13 @@ You can also ask for it in your own words, such as "use interlint-rules to check
 
 ## What it does
 
-1. **It shows a table with every rule about your source code,** from `AGENTS.md`, `CLAUDE.md` or both: the ones a tool already checks, the ones that can be checked and the ones that stay as text, with the reason. It also names the tools you are missing and the rules they would cover. Rules about anything else, such as which package manager to use or how to write a commit, stay out: it only names them.
+1. **It shows a table with every rule about your source code,** from `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`: the ones a tool already checks, the ones that can be checked and the ones that stay as text, with the reason. It also names the tools you are missing and the rules they would cover. Rules about anything else, such as which package manager to use or how to write a commit, stay out: it only names them.
 2. **You choose which rules to turn into checks.** It writes an ArchUnit test for what shows in the compiled code, such as "never call `LocalDateTime.now()` without a `Clock`", a Checkstyle or PMD rule for what shows in one source file, such as "never call a repository inside a loop", and a script for what only shows in the files, such as the names of your SQL migrations. The scripts go to `scripts/interlint/`, one per rule. For a bug SpotBugs already detects, it turns its detector on.
 3. **It proves each check:** it must report the bad examples and accept the good ones, all temporary. The good ones are the correct code closest to the bad, so the check does not block your agent for nothing. It also counts how many times your project already breaks the rule. A Checkstyle, PMD or SpotBugs rule is proven in a temporary copy of your project, because its configuration is usually [protected](usage.md#protected-files): the real file changes once, when you approve the rule.
 4. **You approve each check** and when it runs: after edits or at task end. Nothing is turned on before that.
 5. **It adds the approved checks** to `interlint.yaml` and their files to [`protected:`](usage.md#protected-files), writes the approved linter rules in your configuration, and runs `interlint doctor` and `interlint check`.
 
-The skill uses your agent's model, which can misread a rule: read each check before you approve it. Once approved, a check runs without AI. The skill never edits `AGENTS.md` or `CLAUDE.md`, and does not fix the violations it finds.
+The skill uses your agent's model, which can misread a rule: read each check before you approve it. Once approved, a check runs without AI. The skill never edits those files of rules, and does not fix the violations it finds.
 
 ## Approve the change of `interlint.yaml`
 
@@ -79,7 +81,7 @@ In a project without any of them, the skill adds the first ones you accept and t
 
 ## Several files of rules, modules or projects
 
-Run the skill where you ran `init`. When several folders have an `AGENTS.md` or a `CLAUDE.md` and you named none, it asks which ones to work with; you can choose several. The two files of one folder count as one, and a `CLAUDE.md` that imports `AGENTS.md` does not repeat its rules. The rules of the one at the root apply to everything, and those of any other only to its folder.
+Run the skill where you ran `init`. When several folders have files of rules and you named none, it asks which ones to work with; you can choose several. The files of one folder count as one, with its `.github/copilot-instructions.md`, and a `CLAUDE.md` that imports `AGENTS.md` does not repeat its rules. The rules of the one at the root apply to everything, and those of any other only to its folder.
 
 - **In a Maven project with modules,** a linter rule goes in the configuration the modules share, and an ArchUnit test in the module that already holds yours.
 - **In a folder with several projects,** each one gets its own rules, since each has its own configuration. A script is one for all.

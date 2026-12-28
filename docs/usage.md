@@ -32,15 +32,15 @@ interlint init --agent claude-code   # or: --agent copilot, --agent codex, --age
 2. **It installs the [`interlint-rules` skill](rules-skill.md)** on your computer, for all your projects: in `~/.claude/skills/` for Claude Code and in `~/.agents/skills/` for the others. It is the only thing `init` writes outside the project.
 3. **It writes `interlint.yaml`** with the checks it finds. In a project without linters there is none to write: see [A project without linters](#a-project-without-linters).
 
-It ends with the next step: a prompt to paste in your agent, so the skill turns the rules of your `AGENTS.md` or `CLAUDE.md` that nothing checks into checks.
+It ends with the next step: a prompt to paste in your agent, so the skill turns the rules of your `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md` that nothing checks into checks.
 
 ### A project without linters
 
-A Maven project may have its rules written in `AGENTS.md` or `CLAUDE.md` and no tool that checks them. `init` then sets up the agent, installs the skill and tells you what to do:
+A Maven project may have its rules written in `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md` and no tool that checks them. `init` then sets up the agent, installs the skill and tells you what to do:
 
 ```text
 No checks yet: Interlint found no linter it knows in this project.
-The interlint-rules skill can create them from the rules in your AGENTS.md or CLAUDE.md.
+The interlint-rules skill can create them from the rules in your AGENTS.md, CLAUDE.md or copilot-instructions.md.
 
 Wrote:
   .codex/hooks.json
@@ -52,8 +52,9 @@ Codex runs these hooks only once you trust them: open Codex in this project and 
 
 Next step: open Codex in this project and paste this prompt:
 
-  Use the interlint-rules skill to turn the rules in AGENTS.md or CLAUDE.md about
-  the source code into checks, and set up Interlint in this project.
+  Use the interlint-rules skill to turn the rules in AGENTS.md, CLAUDE.md or
+  copilot-instructions.md about the source code into checks, and set up Interlint
+  in this project.
 ```
 
 The skill adds the tools you accept, writes the checks you approve and creates `interlint.yaml`. You do not run `init` again. See [Turn the rules of AGENTS.md into checks](rules-skill.md).

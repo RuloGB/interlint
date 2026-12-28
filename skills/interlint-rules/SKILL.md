@@ -1,6 +1,6 @@
 ---
 name: interlint-rules
-description: "Trigger: interlint-rules, enforce AGENTS.md or CLAUDE.md rules, turn written rules into checks, set up Interlint. Writes the rules about source code no tool checks as ArchUnit tests, linter rules or scripts in interlint.yaml."
+description: "Trigger: interlint-rules, enforce AGENTS.md, CLAUDE.md or copilot-instructions.md rules, set up Interlint. Turns the rules about source code no tool checks into ArchUnit tests, linter rules or scripts in interlint.yaml."
 license: MIT
 metadata:
   author: "RuloGB"
@@ -11,14 +11,14 @@ metadata:
 
 ## Activation Contract
 
-Load it when the user wants the rules written in `AGENTS.md` or `CLAUDE.md` checked by Interlint, or asks which ones nobody checks. The project may have no linter and no `interlint.yaml` yet: when you finish, it is ready to use. This version covers Maven projects, also with several modules, and workspaces of them, with ArchUnit tests, Checkstyle, PMD and SpotBugs rules, and scripts.
+Load it when the user wants the rules written in `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md` checked by Interlint, or asks which ones nobody checks. The project may have no linter and no `interlint.yaml` yet: when you finish, it is ready to use. This version covers Maven projects, also with several modules, and workspaces of them, with ArchUnit tests, Checkstyle, PMD and SpotBugs rules, and scripts.
 
 ## Hard Rules
 
 - Work with the rules about the source code the agent writes, and only with them.
 - Answer in the user's language. Write code, rule names and comments in the project's.
 - Activate nothing on your own: the user chooses the rules (step 3) and approves each finished check (step 6).
-- Never edit `AGENTS.md` or `CLAUDE.md`, weaken an existing rule or fix the project's violations.
+- Never edit those files of rules, weaken an existing rule or fix the project's violations.
 - Change `interlint.yaml` and protected files as [references/interlint-config.md](references/interlint-config.md#change-a-protected-file) says for your client. Never change them from the shell.
 - Never add a frozen ArchUnit store, such as `archunit_store/`, to `protected`: ArchUnit rewrites it when a violation is fixed, and that would block the task.
 - Never say a check works without having seen it report the bad examples and accept the good ones. A false alarm blocks the agent for correct code. Violations the project already has do not replace either.
@@ -45,7 +45,7 @@ No `pom.xml` in the project: give only the table of step 2. No `interlint.yaml`:
 
 ## Execution Steps
 
-1. Find every `AGENTS.md` and `CLAUDE.md`. In one folder they are one file of rules: read both, and list once a rule that is in the two or that `CLAUDE.md` takes from the other with `@AGENTS.md`. When several folders have one and the user named none, ask which ones to work with, and wait. With several, with modules or with several projects, read [references/modules.md](references/modules.md). Read the chosen ones and the files they send to. Read `interlint.yaml` if there is one, the build, the `@ArchTest` classes and the linters' rule files.
+1. Find every `AGENTS.md`, `CLAUDE.md` and `.github/copilot-instructions.md`, which belongs to the folder that holds `.github`. Those of one folder are one file of rules: read them all, and list once a rule that is in several or that `CLAUDE.md` takes from the other with `@AGENTS.md`. When several folders have one and the user named none, ask which ones to work with, and wait. With several, with modules or with several projects, read [references/modules.md](references/modules.md). Read the chosen ones and the files they send to. Read `interlint.yaml` if there is one, the build, the `@ArchTest` classes and the linters' rule files.
 2. Show one table with every rule about the source code, by file: the rule, its state (checked, can be checked, stays as text) and the check or the reason. Name each missing tool and the rules it would cover.
 3. Ask which rules to turn into checks, and wait.
 4. Write each chosen check, following its reference. Leave `interlint.yaml` and every protected file as they are: a linter rule goes in a temporary copy of the project, where step 5 proves it.

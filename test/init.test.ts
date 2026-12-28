@@ -69,11 +69,12 @@ const SKILL_AND_NEXT_STEP = [
   "Skill installed on your computer, for all your projects:",
   "  ~/.agents/skills/interlint-rules",
   "",
-  "Next step: some rules of your AGENTS.md or CLAUDE.md may have no check yet.",
+  "Next step: some rules of your AGENTS.md, CLAUDE.md or copilot-instructions.md may have no check yet.",
   "Open OpenCode in this project and paste this prompt:",
   "",
-  "  Use the interlint-rules skill to find the rules in AGENTS.md or CLAUDE.md about",
-  "  the source code that no check covers, and turn them into checks.",
+  "  Use the interlint-rules skill to find the rules in AGENTS.md, CLAUDE.md or",
+  "  copilot-instructions.md about the source code that no check covers, and turn",
+  "  them into checks.",
   "",
 ]
 
@@ -103,8 +104,9 @@ describe("interlint init in a project without linters", () => {
   const CODEX_NOTE =
     "Codex runs these hooks only once you trust them: open Codex in this project and approve Interlint's hooks in /hooks."
   const PROMPT = [
-    "  Use the interlint-rules skill to turn the rules in AGENTS.md or CLAUDE.md about",
-    "  the source code into checks, and set up Interlint in this project.",
+    "  Use the interlint-rules skill to turn the rules in AGENTS.md, CLAUDE.md or",
+    "  copilot-instructions.md about the source code into checks, and set up Interlint",
+    "  in this project.",
     "",
   ]
 
@@ -121,7 +123,7 @@ describe("interlint init in a project without linters", () => {
       stderr: "",
       stdout: [
         "No checks yet: Interlint found no linter it knows in this project.",
-        "The interlint-rules skill can create them from the rules in your AGENTS.md or CLAUDE.md.",
+        "The interlint-rules skill can create them from the rules in your AGENTS.md, CLAUDE.md or copilot-instructions.md.",
         "",
         "Wrote:",
         `  ${file}`,
@@ -173,7 +175,7 @@ describe("interlint init in a project without linters", () => {
       expect(readConfig()).toBe(config)
       expect(stdout).toContain("Kept:\n  interlint.yaml (Interlint found no linter it knows to add to it)\n")
       expect(stdout).not.toContain("No checks yet")
-      expect(stdout).toContain("that no check covers, and turn them into checks.")
+      expect(stdout).toContain("that no check covers, and turn\n  them into checks.")
     }
   })
 

@@ -2,7 +2,7 @@
 
 ## Which files of rules
 
-Look for every `AGENTS.md` and `CLAUDE.md` of the project, out of `node_modules`, `target` and hidden folders.
+Look for every `AGENTS.md`, `CLAUDE.md` and `.github/copilot-instructions.md` of the project, out of `node_modules`, `target` and any other hidden folder. The last one belongs to the folder that holds `.github`.
 
 - **One folder with them, or the user named the ones they want:** use them, without asking.
 - **Several folders:** show the path of each and how many rules it has, ask which ones to work with, and wait. The user can choose more than one.

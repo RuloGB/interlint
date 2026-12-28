@@ -49,8 +49,12 @@ describe("the interlint-rules skill", () => {
     expect(skill).toContain("| Asks to run the tests with those options, without the linters | It is right.")
   })
 
-  it("finds the rules in both files the agents read, and leaves out those that are not about the source code", () => {
-    for (const file of ["`AGENTS.md`", "`CLAUDE.md`"]) expect(skill.split("\n").find((line) => line.startsWith("1. "))).toContain(file)
+  it("finds the rules in every file the agents read, and leaves out those that are not about the source code", () => {
+    const modules = readFileSync(join(SKILL_DIR, "references", "modules.md"), "utf8")
+    for (const file of ["`AGENTS.md`", "`CLAUDE.md`", "`.github/copilot-instructions.md`"]) {
+      expect(skill.split("\n").find((line) => line.startsWith("1. "))).toContain(file)
+      expect(modules).toContain(file)
+    }
     expect(skill).toContain("| Is not about the source code: ")
   })
 

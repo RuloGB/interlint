@@ -11,7 +11,7 @@ Interlint is a Node CLI (`interlint`, TypeScript, ESM) that runs a project's exi
 - **Codex** through hooks written to `.codex/hooks.json` ([docs/codex.md](docs/codex.md)).
 - **OpenCode** through the plugin in `integrations/opencode/interlint/` ([docs/opencode.md](docs/opencode.md)).
 
-The main way in is a project with rules in `AGENTS.md` or `CLAUDE.md` and no linter. `interlint init --agent <agent>` sets up the agent and installs the `interlint-rules` skill (`skills/interlint-rules/`) in the user's skills folder, and the skill turns the rules about source code into checks. It is one skill for the four agents ([docs/rules-skill.md](docs/rules-skill.md)). Never write a message or a doc as if Interlint worked with one agent only.
+The main way in is a project with rules in `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md` and no linter. `interlint init --agent <agent>` sets up the agent and installs the `interlint-rules` skill (`skills/interlint-rules/`) in the user's skills folder, and the skill turns the rules about source code into checks. It is one skill for the four agents ([docs/rules-skill.md](docs/rules-skill.md)). Never write a message or a doc as if Interlint worked with one agent only.
 
 Interlint has no rules of its own. Do not add analysis logic: it runs the user's commands and reads their reports.
 

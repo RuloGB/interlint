@@ -16,7 +16,7 @@
   <a href="docs/usage.md">Docs</a>
 </p>
 
-**A rule in `AGENTS.md` or `CLAUDE.md` is a request: your AI agent may forget it. Interlint makes it a check.** It turns the rules you wrote about your code into linter rules, architecture tests and scripts, and runs them inside the agent's session, with the checks your project already has. When the agent breaks a rule, it hears about it right away and fixes it before it moves on. Not in CI. Not by hand.
+**A rule in `AGENTS.md`, `CLAUDE.md` or `copilot-instructions.md` is a request: your AI agent may forget it. Interlint makes it a check.** It turns the rules you wrote about your code into linter rules, architecture tests and scripts, and runs them inside the agent's session, with the checks your project already has. When the agent breaks a rule, it hears about it right away and fixes it before it moves on. Not in CI. Not by hand.
 
 Works with **[Claude Code](docs/claude-code.md)**, **[GitHub Copilot](docs/copilot.md)**, **[Codex](docs/codex.md)** and **[OpenCode](docs/opencode.md)**, on Maven projects, with or without linters, that can use **ArchUnit, Checkstyle, PMD, SpotBugs or JaCoCo** coverage rules, and on TypeScript and JavaScript projects that use **ESLint** or **dependency-cruiser** architecture rules.
 
@@ -28,7 +28,7 @@ The agent puts infrastructure code in the domain. Interlint tells it right away,
 
 ## Why Interlint
 
-- **From written rules to checks.** Your project has rules in `AGENTS.md` or `CLAUDE.md` and no linter? One prompt turns the ones about the source code into checks that do not depend on the agent's memory.
+- **From written rules to checks.** Your project has rules in `AGENTS.md`, `CLAUDE.md` or `copilot-instructions.md` and no linter? One prompt turns the ones about the source code into checks that do not depend on the agent's memory.
 - **Your rules, enforced.** Interlint has no rules of its own. It runs your ArchUnit tests, Checkstyle, PMD, SpotBugs, JaCoCo coverage rules, ESLint, dependency-cruiser and any command of yours, such as your tests, so your build stays the single source of truth.
 - **Fixed while the context is fresh.** Checks run after edits, so the agent fixes a violation before it builds more code on top of it.
 - **No green, no done.** At task end every check runs. The agent cannot finish while a rule is broken.
@@ -100,8 +100,9 @@ Requires Node 22 or later and one of these:
 3. Open your agent in the project and paste the prompt `init` prints. In a project without linters:
 
    ```text
-   Use the interlint-rules skill to turn the rules in AGENTS.md or CLAUDE.md about
-   the source code into checks, and set up Interlint in this project.
+   Use the interlint-rules skill to turn the rules in AGENTS.md, CLAUDE.md or
+   copilot-instructions.md about the source code into checks, and set up Interlint
+   in this project.
    ```
 
    The skill shows which of your rules can be checked. You choose which ones, and approve each check before it is turned on. It adds the tools you accept, such as ArchUnit or Checkstyle, proves that each check works and writes `interlint.yaml`. In a project that already has linters, the prompt asks for the rules none of them covers. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md). It works on Maven projects for now.
@@ -130,7 +131,7 @@ Requires Node 22 or later and one of these:
 
 **No weakened rules.** Before the agent edits a file that defines your rules, such as the ArchUnit test or `checkstyle.xml`, you are asked whether it may. A change you did not approve, even one made from the terminal, blocks the task end. See [Protected files](docs/usage.md#protected-files).
 
-**From written rules to checks.** On a Maven project, the `interlint-rules` skill finds the rules of your `AGENTS.md` or `CLAUDE.md` about the source code that no tool checks, writes an ArchUnit test, a linter rule or a script for each one you choose, proves that it works and adds it to `interlint.yaml` once you approve it. `init` installs it for your agent, also when the project has no linter. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md).
+**From written rules to checks.** On a Maven project, the `interlint-rules` skill finds the rules of your `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md` about the source code that no tool checks, writes an ArchUnit test, a linter rule or a script for each one you choose, proves that it works and adds it to `interlint.yaml` once you approve it. `init` installs it for your agent, also when the project has no linter. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md).
 
 ## Make it fit your team
 
