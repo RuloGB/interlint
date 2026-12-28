@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { depcruiseReader, parseDepcruiseJson } from "../src/adapters/driven/depcruise/report-reader.js"
 import { eslintReader } from "../src/adapters/driven/eslint/report-reader.js"
 import { loadConfig } from "../src/adapters/driven/yaml-config/config.js"
@@ -14,6 +14,18 @@ import { DEPCRUISE_COMMAND, DEPCRUISE_REPORT } from "../src/domain/depcruise-com
 import { ESLINT_COMMAND, ESLINT_REPORT } from "../src/domain/eslint-command.js"
 import { type CheckMetric, metricEventOf } from "../src/domain/metric.js"
 import { summarize } from "../src/domain/metric-summary.js"
+
+/** A directory the user may not read, which no call makes on every platform. */
+const UNREADABLE = "unreadable"
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>()
+  const readdirSync = (path: string, options: { withFileTypes: true }) => {
+    if (path.endsWith(UNREADABLE)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" })
+    return fs.readdirSync(path, options)
+  }
+  return { ...fs, readdirSync }
+})
 
 const RUN = DEPCRUISE_COMMAND
 const depcruiseEdit: Check = { name: "depcruise", run: RUN, report: "depcruise", when: "edit" }
@@ -250,7 +262,7 @@ describe("depcruiseReader", () => {
   })
 
   // The configuration can ask for TypeScript, as one copied from another project does, where there is none to miss.
-  it.each([["src/order.js"], ["types/order.d.ts"], ["node_modules/a/index.ts"], [".cache/order.ts"]])(
+  it.each([["src/order.js"], ["types/order.d.ts"], ["node_modules/a/index.ts"], [".git/refs/heads/order.ts"]])(
     "reads a JavaScript project without the TypeScript compiler its configuration asks for, with %s",
     (file) => {
       write(file)
@@ -261,7 +273,7 @@ describe("depcruiseReader", () => {
     },
   )
 
-  it.each([["src/domain/order.ts"], ["web/App.tsx"], ["index.mts"], ["lib/index.cts"]])(
+  it.each([["src/domain/order.ts"], ["web/App.tsx"], ["index.mts"], ["lib/index.cts"], [".storybook/main.ts"]])(
     "finds no report when the run left out %s without a TypeScript compiler",
     (file) => {
       write(file)
@@ -271,6 +283,46 @@ describe("depcruiseReader", () => {
       expect(depcruiseReader.read(dir, before, "", { exitCode: 0, output: "" })).toEqual({ found: false, failures: [] })
     },
   )
+
+  /** What a run without the TypeScript compiler its configuration asks for gives. */
+  function readWithoutCompiler() {
+    const before = depcruiseReader.snapshot(dir)
+    writeReport(report([], { totalCruised: 1, issues: ["missing-tsc-transpiler"] }))
+    return depcruiseReader.read(dir, before, "", { exitCode: 0, output: "" })
+  }
+
+  describe("without the TypeScript compiler its configuration asks for", () => {
+    let outside: string
+
+    beforeEach(() => {
+      outside = mkdtempSync(join(tmpdir(), "interlint-depcruise-linked-"))
+      write("src/order.js")
+    })
+
+    afterEach(() => {
+      rmSync(outside, { recursive: true, force: true })
+    })
+
+    it("finds no report when a linked directory has TypeScript, since dependency-cruiser follows links", () => {
+      writeFileSync(join(outside, "order.ts"), "")
+      symlinkSync(outside, join(dir, "src", "linked"), "junction")
+
+      expect(readWithoutCompiler()).toEqual({ found: false, failures: [] })
+    })
+
+    it("reads a JavaScript project with links that lead back to it or nowhere", () => {
+      symlinkSync(dir, join(dir, "src", "loop"), "junction")
+      symlinkSync(join(outside, "gone"), join(dir, "src", "broken"), "junction")
+
+      expect(readWithoutCompiler()).toEqual({ found: true, failures: [] })
+    })
+
+    it("finds no report when a directory cannot be read, since it may have TypeScript", () => {
+      mkdirSync(join(dir, UNREADABLE))
+
+      expect(readWithoutCompiler()).toEqual({ found: false, failures: [] })
+    })
+  })
 
   it("finds no report when the run analyzed no module", () => {
     const before = depcruiseReader.snapshot(dir)
