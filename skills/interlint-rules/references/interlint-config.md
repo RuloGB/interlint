@@ -1,5 +1,17 @@
 # interlint.yaml
 
+## Create interlint.yaml
+
+When the project has none, once the approved tools and rules are in the real files:
+
+1. Run `interlint init --agent <client>` yourself, where the user opens the agent, with `claude-code`, `codex`, `copilot` or `opencode`: the client you run in. If you do not know it, ask. It finds the tools you added, and writes their checks and protected files. It also sets up the client when nobody has.
+2. When it says `No checks yet`, only scripts or commands were approved: write the file yourself, as in [A check](#a-check).
+3. Correct what it wrote to match what the user approved, such as when a check runs. Add the scripts and commands, and the files of `protected` that are missing.
+
+- Interlint did nothing in this session until now, so creating the file needs no `interlint: pause`. From then on its checks run in it, and a later change follows [Change a protected file](#change-a-protected-file).
+- If `init` lists the client's hooks or plugin under `Wrote:`, tell the user to open a new session, and pass on what it says about trusting them.
+- Its last lines ask to use this skill: you are already doing it.
+
 ## When a check runs
 
 Propose, say why, and let the user decide.

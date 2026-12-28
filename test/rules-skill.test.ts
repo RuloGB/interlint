@@ -39,7 +39,7 @@ describe("the interlint-rules skill", () => {
     const config = readFileSync(join(SKILL_DIR, "references", "interlint-config.md"), "utf8")
 
     for (const client of ["Claude Code", "GitHub Copilot", "Codex", "OpenCode"]) expect(config).toContain(client)
-    for (const agent of AGENTS) expect(skill).toContain(`\`${agent}\``)
+    for (const agent of AGENTS) expect(config).toContain(`\`${agent}\``)
   })
 
   it("never makes a check of the options that skip the linters, which Interlint runs", () => {
@@ -49,16 +49,30 @@ describe("the interlint-rules skill", () => {
     expect(skill).toContain("| Asks to run the tests with those options, without the linters | It is right.")
   })
 
+  it("finds the rules in both files the agents read, and leaves out those that are not about the source code", () => {
+    for (const file of ["`AGENTS.md`", "`CLAUDE.md`"]) expect(skill.split("\n").find((line) => line.startsWith("1. "))).toContain(file)
+    expect(skill).toContain("| Is not about the source code: ")
+  })
+
+  it("creates interlint.yaml itself, without asking the user to run init", () => {
+    const config = readFileSync(join(SKILL_DIR, "references", "interlint-config.md"), "utf8")
+
+    expect(skill).toContain("Without `interlint.yaml`, create it now.")
+    expect(skill).not.toContain("ask the user to run")
+    expect(config).toContain("Run `interlint init --agent <client>` yourself")
+    expect(config).toContain("`No checks yet`")
+  })
+
   it("links only to files it ships", () => {
     const markdown = ["SKILL.md", ...readdirSync(join(SKILL_DIR, "references")).map((name) => `references/${name}`)]
     for (const file of markdown) {
       const text = readFileSync(join(SKILL_DIR, file), "utf8")
       for (const [, target] of text.matchAll(/\]\(([^)]+)\)/g)) {
         const [path, anchor] = target!.split("#")
-        const linked = join(SKILL_DIR, dirname(file), path!)
+        const linked = path === "" ? join(SKILL_DIR, file) : join(SKILL_DIR, dirname(file), path!)
         expect(existsSync(linked), `${file} links to ${target}`).toBe(true)
         if (anchor === undefined) continue
-        const headings = [...readFileSync(linked, "utf8").matchAll(/^#+ (.+?)\r?$/gm)].map(([, title]) => title!.toLowerCase().replaceAll(" ", "-"))
+        const headings = [...readFileSync(linked, "utf8").matchAll(/^#+ (.+?)\r?$/gm)].map(([, title]) => title!.toLowerCase().replaceAll(".", "").replaceAll(" ", "-"))
         expect(headings, `${file} links to ${target}`).toContain(anchor)
       }
     }

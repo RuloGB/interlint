@@ -1,11 +1,11 @@
-# Several AGENTS.md, modules or projects
+# Several files of rules, modules or projects
 
-## Which AGENTS.md
+## Which files of rules
 
-Look for every `AGENTS.md` of the project, out of `node_modules`, `target` and hidden folders.
+Look for every `AGENTS.md` and `CLAUDE.md` of the project, out of `node_modules`, `target` and hidden folders.
 
-- **One, or the user named the ones they want:** use them, without asking.
-- **Several:** show the path of each and how many rules it has, ask which ones to work with, and wait. The user can choose more than one.
+- **One folder with them, or the user named the ones they want:** use them, without asking.
+- **Several folders:** show the path of each and how many rules it has, ask which ones to work with, and wait. The user can choose more than one.
 
 The rules of the one at the root apply to the whole project, those of any other only to its folder. When a nested file contradicts the root's, it wins in its folder: leave that folder out of the root's rule, and say so in the table.
 

@@ -16,9 +16,9 @@
   <a href="docs/usage.md">Docs</a>
 </p>
 
-**Interlint runs the checks your project already has inside your AI agent's session.** When the agent breaks a rule, it hears about it right away and fixes it before it moves on. Not in CI. Not by hand.
+**A rule in `AGENTS.md` or `CLAUDE.md` is a request: your AI agent may forget it. Interlint makes it a check.** It turns the rules you wrote about your code into linter rules, architecture tests and scripts, and runs them inside the agent's session, with the checks your project already has. When the agent breaks a rule, it hears about it right away and fixes it before it moves on. Not in CI. Not by hand.
 
-Works with **[Claude Code](docs/claude-code.md)**, **[GitHub Copilot](docs/copilot.md)**, **[Codex](docs/codex.md)** and **[OpenCode](docs/opencode.md)**, on Maven projects that use **ArchUnit, Checkstyle, PMD, SpotBugs or JaCoCo** coverage rules, and on TypeScript and JavaScript projects that use **ESLint** or **dependency-cruiser** architecture rules.
+Works with **[Claude Code](docs/claude-code.md)**, **[GitHub Copilot](docs/copilot.md)**, **[Codex](docs/codex.md)** and **[OpenCode](docs/opencode.md)**, on Maven projects, with or without linters, that can use **ArchUnit, Checkstyle, PMD, SpotBugs or JaCoCo** coverage rules, and on TypeScript and JavaScript projects that use **ESLint** or **dependency-cruiser** architecture rules.
 
 The agent puts infrastructure code in the domain. Interlint tells it right away, with the rule, the file and the line. The agent fixes it and carries on:
 
@@ -28,10 +28,11 @@ The agent puts infrastructure code in the domain. Interlint tells it right away,
 
 ## Why Interlint
 
+- **From written rules to checks.** Your project has rules in `AGENTS.md` or `CLAUDE.md` and no linter? One prompt turns the ones about the source code into checks that do not depend on the agent's memory.
 - **Your rules, enforced.** Interlint has no rules of its own. It runs your ArchUnit tests, Checkstyle, PMD, SpotBugs, JaCoCo coverage rules, ESLint, dependency-cruiser and any command of yours, such as your tests, so your build stays the single source of truth.
 - **Fixed while the context is fresh.** Checks run after edits, so the agent fixes a violation before it builds more code on top of it.
 - **No green, no done.** At task end every check runs. The agent cannot finish while a rule is broken.
-- **One command to set up.** `interlint init` finds your checks and wires your agent.
+- **One command to set up.** `interlint init` finds your checks, wires your agent and gives you the prompt for the rules nothing checks yet.
 - **Know your agents.** A [metrics report](#know-which-agents-follow-your-rules) shows which models follow your rules, and which rules they break most.
 - **Private by design.** No telemetry, no account, no server, no network calls.
 
@@ -79,9 +80,8 @@ The PDF is printed with the Chrome, Edge or Chromium you already have, so Interl
 
 Requires Node 22 or later and one of these:
 
-- A Maven project with ArchUnit tests, or with Checkstyle, PMD, or a SpotBugs or JaCoCo `check` goal in its `pom.xml`.
-- An npm project with ESLint in its `package.json` and a flat configuration (`eslint.config.*`).
-- An npm project with dependency-cruiser in its `package.json` and its configuration (`.dependency-cruiser.*`).
+- A Maven project, with or without linters. `init` finds ArchUnit tests, Checkstyle, PMD, and a SpotBugs or JaCoCo `check` goal.
+- An npm project with ESLint and its flat configuration (`eslint.config.*`), or with dependency-cruiser and its configuration (`.dependency-cruiser.*`).
 
 1. Install the CLI:
 
@@ -95,9 +95,20 @@ Requires Node 22 or later and one of these:
    interlint init --agent claude-code   # or: --agent copilot, --agent codex, --agent opencode
    ```
 
-3. Commit the generated `interlint.yaml` (and `.claude/settings.json`, `.github/hooks/interlint.json` or `.opencode/`), then start your agent as usual.
+   It writes the agent's hooks, an `interlint.yaml` with the checks it finds, and installs the `interlint-rules` skill on your computer. In a project without linters there is nothing to put in `interlint.yaml` yet: the next step creates it.
 
-4. To check that it all works, on any machine of the team:
+3. Open your agent in the project and paste the prompt `init` prints. In a project without linters:
+
+   ```text
+   Use the interlint-rules skill to turn the rules in AGENTS.md or CLAUDE.md about
+   the source code into checks, and set up Interlint in this project.
+   ```
+
+   The skill shows which of your rules can be checked. You choose which ones, and approve each check before it is turned on. It adds the tools you accept, such as ArchUnit or Checkstyle, proves that each check works and writes `interlint.yaml`. In a project that already has linters, the prompt asks for the rules none of them covers. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md). It works on Maven projects for now.
+
+4. Commit `interlint.yaml` and the agent's files (`.claude/settings.json`, `.github/hooks/interlint.json`, `.codex/hooks.json` or `.opencode/`) with what the skill wrote, and go on working with your agent as usual.
+
+5. To check that it all works, on any machine of the team:
 
    ```bash
    interlint doctor
@@ -119,7 +130,7 @@ Requires Node 22 or later and one of these:
 
 **No weakened rules.** Before the agent edits a file that defines your rules, such as the ArchUnit test or `checkstyle.xml`, you are asked whether it may. A change you did not approve, even one made from the terminal, blocks the task end. See [Protected files](docs/usage.md#protected-files).
 
-**From written rules to checks.** On a Maven project, the `interlint-rules` skill finds the rules of your `AGENTS.md` that no tool checks, writes an ArchUnit test, a linter rule or a script for each one you choose, proves that it works and adds it to `interlint.yaml` once you approve it. `init` installs it for your agent. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md).
+**From written rules to checks.** On a Maven project, the `interlint-rules` skill finds the rules of your `AGENTS.md` or `CLAUDE.md` about the source code that no tool checks, writes an ArchUnit test, a linter rule or a script for each one you choose, proves that it works and adds it to `interlint.yaml` once you approve it. `init` installs it for your agent, also when the project has no linter. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md).
 
 ## Make it fit your team
 
@@ -169,7 +180,7 @@ See [Every N files or lines](docs/usage.md#every-n-files-or-lines) for the full 
 
 Known limits:
 
-- Only Maven projects and npm projects with ESLint or dependency-cruiser. On npm projects `init` writes no test, `tsc` or coverage check: add your tests or `tsc --noEmit` as [a command check](docs/usage.md#any-command). In a monorepo whose root has ESLint, `init` writes one check for the root and does not look for a configuration in each package. Below a root with dependency-cruiser alone, it still writes each package's ESLint check.
+- Only Maven projects and npm projects with ESLint or dependency-cruiser. The `interlint-rules` skill writes checks on Maven projects only. On npm projects `init` writes no test, `tsc` or coverage check: add your tests or `tsc --noEmit` as [a command check](docs/usage.md#any-command). In a monorepo whose root has ESLint, `init` writes one check for the root and does not look for a configuration in each package. Below a root with dependency-cruiser alone, it still writes each package's ESLint check.
 - `init` finds ESLint only with its flat configuration (`eslint.config.*`). With `.eslintrc`, [write the check yourself](docs/usage.md#eslint).
 - dependency-cruiser 18 does not support TypeScript 7 yet. With it, the `depcruise` check blocks and says it analyzed no source: [use TypeScript 5](docs/usage.md#dependency-cruiser).
 - PMD and SpotBugs cannot be limited to one file from the command line, so they check the whole project each time they run. `init` gives them [`every: 5` and `lines: 200`](docs/usage.md#every-n-files-or-lines), so they wait for 5 edited files or 200 written lines and shows the failures of all of them.

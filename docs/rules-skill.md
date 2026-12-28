@@ -1,8 +1,27 @@
 # Turn the rules of AGENTS.md into checks
 
-A rule that is only written in `AGENTS.md` is a request: the agent may forget it. The `interlint-rules` skill finds the rules no tool checks and writes the checks with you. It is one skill for every agent Interlint supports.
+A rule that is only written in `AGENTS.md` or `CLAUDE.md` is a request: the agent may forget it. The `interlint-rules` skill finds the rules about your source code that no tool checks and writes the checks with you. It is one skill for every agent Interlint supports, and it works in a project that has no linter yet.
 
-## Install it
+## Start
+
+1. In your project, run `interlint init --agent <agent>`, with `claude-code`, `copilot`, `codex` or `opencode`.
+2. Open your agent in the project and paste the prompt `init` prints. In a project without linters:
+
+   ```text
+   Use the interlint-rules skill to turn the rules in AGENTS.md or CLAUDE.md about
+   the source code into checks, and set up Interlint in this project.
+   ```
+
+   In a project with linters:
+
+   ```text
+   Use the interlint-rules skill to find the rules in AGENTS.md or CLAUDE.md about
+   the source code that no check covers, and turn them into checks.
+   ```
+
+3. Choose the rules, approve each check, and commit what it wrote. The project is ready: you do not run `init` again.
+
+## Where it is installed
 
 `interlint init --agent <agent>` installs it in your user's skills folder, for all your projects. It writes nothing of the skill in the project, so there is nothing to commit:
 
@@ -13,7 +32,7 @@ A rule that is only written in `AGENTS.md` is a request: the agent may forget it
 | GitHub Copilot | `~/.agents/skills/interlint-rules/` | `/interlint-rules` |
 | OpenCode | `~/.agents/skills/interlint-rules/` | `@interlint-rules` |
 
-You can also ask for it in your own words, such as "use interlint-rules to check the rules of AGENTS.md".
+You can also ask for it in your own words, such as "use interlint-rules to check the rules of CLAUDE.md".
 
 - The skill is Interlint's own: do not edit it. `init` replaces a copy that differs.
 - After you update Interlint, run `init --agent <agent>` again in any project, so the skill matches the installed version. `interlint doctor` warns when it is missing or from another version. The checks work without it.
@@ -23,17 +42,17 @@ You can also ask for it in your own words, such as "use interlint-rules to check
 
 ## What it does
 
-1. **It shows a table with every rule:** the ones a tool already checks, the ones that can be checked and the ones that stay as text, with the reason. It also names the tools you are missing and the rules they would cover.
+1. **It shows a table with every rule about your source code,** from `AGENTS.md`, `CLAUDE.md` or both: the ones a tool already checks, the ones that can be checked and the ones that stay as text, with the reason. It also names the tools you are missing and the rules they would cover. Rules about anything else, such as which package manager to use or how to write a commit, stay out: it only names them.
 2. **You choose which rules to turn into checks.** It writes an ArchUnit test for what shows in the compiled code, such as "never call `LocalDateTime.now()` without a `Clock`", a Checkstyle or PMD rule for what shows in one source file, such as "never call a repository inside a loop", and a script for what only shows in the files, such as the names of your SQL migrations. The scripts go to `scripts/interlint/`, one per rule. For a bug SpotBugs already detects, it turns its detector on.
 3. **It proves each check:** it must report the bad examples and accept the good ones, all temporary. The good ones are the correct code closest to the bad, so the check does not block your agent for nothing. It also counts how many times your project already breaks the rule. A Checkstyle, PMD or SpotBugs rule is proven in a temporary copy of your project, because its configuration is usually [protected](usage.md#protected-files): the real file changes once, when you approve the rule.
 4. **You approve each check** and when it runs: after edits or at task end. Nothing is turned on before that.
 5. **It adds the approved checks** to `interlint.yaml` and their files to [`protected:`](usage.md#protected-files), writes the approved linter rules in your configuration, and runs `interlint doctor` and `interlint check`.
 
-The skill uses your agent's model, which can misread a rule: read each check before you approve it. Once approved, a check runs without AI. The skill never edits `AGENTS.md` and does not fix the violations it finds.
+The skill uses your agent's model, which can misread a rule: read each check before you approve it. Once approved, a check runs without AI. The skill never edits `AGENTS.md` or `CLAUDE.md`, and does not fix the violations it finds.
 
 ## Approve the change of `interlint.yaml`
 
-`interlint.yaml` is always protected, so the change needs your approval:
+`interlint.yaml` is always protected, so a change needs your approval. When the project has none yet, the skill creates it with the checks you approved and there is nothing else to allow. From then on:
 
 - **Claude Code and GitHub Copilot** ask you before the edit. Allow it.
 - **Codex and OpenCode** cannot tell Interlint that you allowed an edit. The skill asks you to send `interlint: pause`, makes the changes, and asks you to send `interlint: resume`. See [Pausing Interlint](usage.md#pausing-interlint).
@@ -42,7 +61,7 @@ If a client that should ask does not, Interlint blocks the end of the task becau
 
 ## Rules against skipping the linters
 
-Interlint runs your linters, so your agent only needs to run the tests of the code it changed, without them: `./mvnw test -Dtest=OrderTest -Dcheckstyle.skip -Dpmd.skip -Dspotbugs.skip`. The skill never writes a check against those options. If `AGENTS.md` forbids them, it tells you and suggests another line; you decide whether to change it.
+Interlint runs your linters, so your agent only needs to run the tests of the code it changed, without them: `./mvnw test -Dtest=OrderTest -Dcheckstyle.skip -Dpmd.skip -Dspotbugs.skip`. The skill never writes a check against those options. If your rules forbid them, it tells you and suggests another line; you decide whether to change it.
 
 ## Violations you already have
 
@@ -56,11 +75,11 @@ You can accept them for now, so only new ones block the agent:
 
 When a rule needs ArchUnit, Checkstyle or PMD and your build does not run it, the skill says which rules it would cover. If you accept, it adds the tool to your `pom.xml` with only the rules you approved. That changes the build of your whole team, so look at it in review. SpotBugs is only recommended.
 
-In a project without any of them, `interlint init` finds nothing to check and writes nothing. The skill then adds the tools first and asks you to run `init` afterwards. It has to be installed already, by an `init` in another project.
+In a project without any of them, the skill adds the first ones you accept and then writes `interlint.yaml` for them. If no rule you chose needs a tool, it writes only scripts.
 
-## Several AGENTS.md, modules or projects
+## Several files of rules, modules or projects
 
-Run the skill where `interlint.yaml` is. When it finds more than one `AGENTS.md` and you named none, it asks which ones to work with; you can choose several. The rules of the one at the root apply to everything, and those of any other only to its folder.
+Run the skill where you ran `init`. When several folders have an `AGENTS.md` or a `CLAUDE.md` and you named none, it asks which ones to work with; you can choose several. The two files of one folder count as one, and a `CLAUDE.md` that imports `AGENTS.md` does not repeat its rules. The rules of the one at the root apply to everything, and those of any other only to its folder.
 
 - **In a Maven project with modules,** a linter rule goes in the configuration the modules share, and an ArchUnit test in the module that already holds yours.
 - **In a folder with several projects,** each one gets its own rules, since each has its own configuration. A script is one for all.
