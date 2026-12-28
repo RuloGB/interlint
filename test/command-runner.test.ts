@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -104,10 +105,12 @@ describe("runCommand", () => {
   let cwd: string
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "interlint-run-"))
+    // The long name: Windows may give the temporary folder with a short one, such as RUNNER~1, which PowerShell expands.
+    cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "interlint-run-")))
   })
 
-  afterEach(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+  // Windows keeps a directory until the last process in it ends. `rmSync` does not wait for that.
+  afterEach(() => rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
 
   it("counts the lines it leaves out to keep the output bounded", async () => {
     writeFileSync(join(cwd, "chatty.mjs"), 'for (let i = 1; i <= 20000; i++) console.log(`line ${i}`)\n')
@@ -176,6 +179,8 @@ process.exit(process.argv.includes("fail") ? 3 : 0)
 `,
       )
       vi.stubEnv("PATH", `${bin};${process.env.PATH}`)
+      // So that nothing Interlint leaves behind outlives the test.
+      for (const name of ["TEMP", "TMP"]) vi.stubEnv(name, cwd)
     })
     afterEach(() => {
       vi.unstubAllEnvs()
