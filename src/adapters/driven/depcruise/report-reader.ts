@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { ReportReader, ReportResult, ReportSnapshot } from "../../../application/checking/ports.js"
 import { DEPCRUISE_REPORT } from "../../../domain/depcruise-command.js"
@@ -16,6 +16,8 @@ const MISSING_TYPESCRIPT: ReadonlySet<unknown> = new Set([
   "missing-swc-transpiler",
 ])
 const TYPESCRIPT = ".ts"
+/** A TypeScript source. A declaration file has no code of the project to analyze. */
+const TYPESCRIPT_SOURCE = /(?<!\.d)\.[cm]?tsx?$/
 
 /** What dependency-cruiser's report holds for the check. */
 export interface DepcruiseReport {
@@ -69,8 +71,27 @@ function readDepcruiseReport(projectDir: string, before: ReportSnapshot): Report
   } catch {
     return { found: false, failures: [] }
   }
-  const { cruised, failures } = parseDepcruiseJson(json)
+  const { cruised, failures } = parseDepcruiseJson(json, () => hasTypescript(projectDir))
   return cruised ? { found: true, failures } : { found: false, failures: [] }
+}
+
+/** Whether the project has TypeScript sources of its own. Looked for only when dependency-cruiser could not read them. */
+function hasTypescript(dir: string): boolean {
+  const entries = entriesOf(dir)
+  return (
+    entries.some((entry) => entry.isFile() && TYPESCRIPT_SOURCE.test(entry.name)) ||
+    entries.some(
+      (entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules" && hasTypescript(join(dir, entry.name)),
+    )
+  )
+}
+
+function entriesOf(dir: string) {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -85,8 +106,9 @@ export const depcruiseReader: ReportReader = {
 /**
  * The `error` violations of dependency-cruiser's JSON report grouped by rule, in the order they first appear. Each is
  * given at its source module, the file that holds the import. A report that is not dependency-cruiser's gives nothing.
+ * `hasSources` says whether the project has TypeScript sources, which only matters when they could not be read.
  */
-export function parseDepcruiseJson(json: string): DepcruiseReport {
+export function parseDepcruiseJson(json: string, hasSources: () => boolean = () => true): DepcruiseReport {
   let report: unknown
   try {
     report = JSON.parse(json)
@@ -95,7 +117,7 @@ export function parseDepcruiseJson(json: string): DepcruiseReport {
   }
   const summary = isRecord(report) ? report.summary : undefined
   if (!isRecord(summary) || !Array.isArray(summary.violations)) return { cruised: false, failures: [] }
-  if (summary.totalCruised === 0 || missesTypescript(summary.environment)) return { cruised: false, failures: [] }
+  if (summary.totalCruised === 0 || (missesTypescript(summary.environment) && hasSources())) return { cruised: false, failures: [] }
   const comments = commentsOf(summary.ruleSetUsed)
   const byRule = new Map<string, RuleFailure>()
   for (const entry of summary.violations) {
@@ -114,8 +136,8 @@ export function parseDepcruiseJson(json: string): DepcruiseReport {
 }
 
 /**
- * Whether it left out the TypeScript sources, and exited 0 without their violations. The issue alone does not tell:
- * another compiler, such as swc in place of TypeScript, may have read them.
+ * Whether it could not read TypeScript sources: it leaves them out, and exits 0 without their violations. The issue
+ * alone does not tell, since another compiler, such as swc in place of TypeScript, may have read them.
  */
 function missesTypescript(environment: unknown): boolean {
   if (!isRecord(environment) || !Array.isArray(environment.issues)) return false

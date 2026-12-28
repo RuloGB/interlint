@@ -249,6 +249,29 @@ describe("depcruiseReader", () => {
     expect(depcruiseReader.read(dir, before, "", { exitCode: 0, output: "" })).toEqual({ found: false, failures: [] })
   })
 
+  // The configuration can ask for TypeScript, as one copied from another project does, where there is none to miss.
+  it.each([["src/order.js"], ["types/order.d.ts"], ["node_modules/a/index.ts"], [".cache/order.ts"]])(
+    "reads a JavaScript project without the TypeScript compiler its configuration asks for, with %s",
+    (file) => {
+      write(file)
+      const before = depcruiseReader.snapshot(dir)
+      writeReport(report([domainToInfra], { issues: ["missing-tsc-transpiler"] }))
+
+      expect(depcruiseReader.read(dir, before, "", { exitCode: 0, output: "" })).toMatchObject({ found: true, failures: [{ title: "domain-not-to-infrastructure" }] })
+    },
+  )
+
+  it.each([["src/domain/order.ts"], ["web/App.tsx"], ["index.mts"], ["lib/index.cts"]])(
+    "finds no report when the run left out %s without a TypeScript compiler",
+    (file) => {
+      write(file)
+      const before = depcruiseReader.snapshot(dir)
+      writeReport(report([], { totalCruised: 1, issues: ["missing-tsc-transpiler"] }))
+
+      expect(depcruiseReader.read(dir, before, "", { exitCode: 0, output: "" })).toEqual({ found: false, failures: [] })
+    },
+  )
+
   it("finds no report when the run analyzed no module", () => {
     const before = depcruiseReader.snapshot(dir)
     writeReport(report([], { totalCruised: 0 }))
