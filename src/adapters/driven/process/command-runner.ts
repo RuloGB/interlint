@@ -154,7 +154,7 @@ function holdsCopilotOutput(command: string): boolean {
   return process.platform === "win32" && process.env.COPILOT_CLI === "1" && /^mvnd(?:\.(?:exe|cmd))?$/i.test(firstWord(command) ?? "")
 }
 
-/** What PowerShell writes once the command runs. Without it, the command never started. */
+/** What PowerShell writes as soon as the command runs. Without it, the command never started and can run another way. */
 const STARTED = "interlint-started"
 
 /**
@@ -166,35 +166,49 @@ const UNATTACHED_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   `$line = '/d /s /v:on /c ">"!INTERLINT_OUTPUT!" 2>&1 cmd.exe /d /s /c "!INTERLINT_COMMAND!""'`,
   "$process = Start-Process -FilePath cmd.exe -ArgumentList $line -WindowStyle Hidden -PassThru",
+  `Write-Output '${STARTED}'`,
   // PowerShell gives the exit code only of a process whose handle it opened while the process ran.
   "$null = $process.Handle",
-  `Write-Output '${STARTED}'`,
   "Wait-Process -InputObject $process",
+  // `exit $null` would be a success.
+  "if ($null -eq $process.ExitCode) { throw 'Interlint could not read the exit code of the command' }",
   "exit $process.ExitCode",
 ].join("; ")
 
 /** Undefined when the command could not start this way, such as without PowerShell. */
 function runUnattached(command: string, cwd: string, env: NodeJS.ProcessEnv): Promise<CommandResult | undefined> {
-  const dir = mkdtempSync(join(tmpdir(), "interlint-run-"))
+  const dir = temporaryDir()
+  if (dir === undefined) return Promise.resolve(undefined)
   const file = join(dir, "output.txt")
   return new Promise<CommandResult | undefined>((done) => {
     const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", UNATTACHED_SCRIPT], {
       cwd,
       env: { ...env, INTERLINT_COMMAND: command, INTERLINT_OUTPUT: file },
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     })
     let answer = ""
+    let failure = ""
     child.stdout.on("data", (chunk: Buffer) => (answer += chunk.toString("utf8")))
+    child.stderr.on("data", (chunk: Buffer) => (failure += chunk.toString("utf8")))
     child.on("error", () => done(undefined))
     child.on("close", (code) => {
       if (!answer.includes(STARTED)) return done(undefined)
       const { append, result } = outputTail()
-      append(readOr(file, ""))
+      append(readOr(file, "") + failure)
       const exitCode = code ?? 1
       done(result(exitCode, didNotStart(command, cwd, exitCode)))
     })
   }).finally(() => removeQuietly(dir))
+}
+
+/** Undefined when the temporary folder cannot be written. */
+function temporaryDir(): string | undefined {
+  try {
+    return mkdtempSync(join(tmpdir(), "interlint-run-"))
+  } catch {
+    return undefined
+  }
 }
 
 function readOr(file: string, fallback: string): string {
