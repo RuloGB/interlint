@@ -161,6 +161,11 @@ export interface ReportReader {
    */
   readFresh?(projectDir: string, command: string, sinceMs: number): ReportResult | undefined
   /**
+   * Removes the reports a run limited to the edited files wrote since `before`, once read, or makes them count as old,
+   * so `readFresh` never takes them for those of a whole build. The reports of tools an `EditScope` never limits stay.
+   */
+  discardPartial?(projectDir: string, before: ReportSnapshot): void
+  /**
    * For a tool that writes its result to no report: a command that checks again what a build already left, such as
    * the coverage data of a build the agent ran itself, when all of it was written after `sinceMs`. It is faster than
    * `command`, since it runs no tests. Otherwise nothing.

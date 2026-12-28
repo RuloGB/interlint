@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Check, Report } from "../src/domain/check.js"
 import { usesMaven, withMavenDaemon } from "../src/domain/maven-command.js"
-import type { PendingEdit, PendingEdits, ReportResult } from "../src/application/checking/ports.js"
+import type { PendingEdit, PendingEdits, ReportResult, ReportSnapshot } from "../src/application/checking/ports.js"
 import { type CheckDeps, runEditChecks, runTaskEndChecks } from "../src/application/checking/run-checks.js"
 
 const PASSING_READER = { snapshot: () => new Map(), read: () => ({ found: true, failures: [] }) }
@@ -484,6 +484,95 @@ describe("an edit check whose tool can check only some files", () => {
     await runTaskEndChecks("/repo", config(quality), deps)
 
     expect(launched).toEqual(["./mvnw -q checkstyle:check"])
+  })
+
+  describe("and leaves a report of them alone", () => {
+    const checkstyle: Check = { name: "checkstyle", run: "mvnd -q checkstyle:check", report: "maven", when: "edit" }
+    const [a, b] = ["src/main/java/shop/A.java", "src/main/java/shop/B.java"] as [string, string]
+    const failuresIn = (files: string[]) =>
+      files.length === 0 ? [] : [{ title: "LineLength", violations: files.map((path) => ({ text: "Too long", path })) }]
+
+    /** Deps whose tool finds a violation in A.java when it checks it, and keeps its last report for the next run. */
+    function reportingDeps() {
+      const { deps, launched } = fakeDeps({ mvnd: true })
+      const left: { report?: string[] } = {}
+      const discarded: ReportSnapshot[] = []
+      const before: ReportSnapshot = new Map([["report", "1"]])
+      deps.editScopes = { maven: (command, files) => `${command} --only ${files.join(",")}` }
+      deps.run = async (command) => {
+        launched.push(command)
+        left.report = !command.includes("--only") || command.includes(a) ? [a] : []
+        return { exitCode: left.report.length > 0 ? 1 : 0, output: "" }
+      }
+      const read = () => ({ found: left.report !== undefined, failures: failuresIn(left.report ?? []) })
+      deps.readers = {
+        ...deps.readers,
+        maven: {
+          snapshot: () => before,
+          read,
+          readFresh: () => (left.report === undefined ? undefined : read()),
+          discardPartial: (_projectDir, snapshot) => {
+            discarded.push(snapshot)
+            left.report = undefined
+          },
+          alsoListsAccepted: true,
+        },
+      }
+      return { deps, launched, left, discarded, before }
+    }
+
+    it("runs whole at task end and shows the violation of a file edited before the last one", async () => {
+      const { deps, launched } = reportingDeps()
+      const [first] = await runEditChecks("/repo", config(checkstyle), [a], deps)
+      const [second] = await runEditChecks("/repo", config(checkstyle), [b], deps)
+
+      const [end] = await runTaskEndChecks("/repo", config(checkstyle), deps, { changedOnly: true })
+
+      expect([first?.status, second?.status]).toEqual(["violations", "passed"])
+      expect(end).toMatchObject({ status: "violations", failures: failuresIn([a]) })
+      expect(launched.at(-1)).toBe(checkstyle.run)
+    })
+
+    it("discards only what the run wrote, given the reports there were before it", async () => {
+      const { deps, discarded, before } = reportingDeps()
+
+      await runEditChecks("/repo", config(checkstyle), [b], deps)
+
+      expect(discarded).toEqual([before])
+    })
+
+    it("discards the report of both runs when the check runs again without broken classes", async () => {
+      const { deps, launched, left, discarded } = reportingDeps()
+      let removals = 0
+      deps.removeBrokenClasses = () => (++removals === 2 ? ["Order.class"] : [])
+
+      await runEditChecks("/repo", config(checkstyle), [a], deps)
+
+      expect(launched).toHaveLength(2)
+      expect(discarded).toHaveLength(2)
+      expect(left.report).toBeUndefined()
+    })
+
+    it("keeps the report of an edit whose command could not be limited, and task end passes on it", async () => {
+      const { deps, launched, left, discarded } = reportingDeps()
+      deps.editScopes = { maven: (command) => command }
+      deps.run = async (command) => (launched.push(command), (left.report = []), { exitCode: 0, output: "" })
+
+      await runEditChecks("/repo", config(checkstyle), [b], deps)
+      const [end] = await runTaskEndChecks("/repo", config(checkstyle), deps, { changedOnly: true })
+
+      expect(discarded).toEqual([])
+      expect(launched).toHaveLength(1)
+      expect(end).toMatchObject({ status: "passed", fromBuild: true })
+    })
+
+    it("keeps the report of a run at task end", async () => {
+      const { deps, discarded } = reportingDeps()
+
+      await runTaskEndChecks("/repo", config(checkstyle), deps)
+
+      expect(discarded).toEqual([])
+    })
   })
 })
 
