@@ -49,6 +49,7 @@ Besides `interlint.yaml` (see [Using Interlint](usage.md)), this writes `.github
 - Running `init` again leaves the file unchanged, and replaces an older version of it.
 - If you edited `interlint.yaml`, `init --agent copilot` keeps it and still writes the hooks. Only `--force` replaces it.
 - `timeoutSec` gives Maven time. When a hook takes longer, Copilot goes on without it and does not block.
+- On Windows, Interlint starts `mvnd` through PowerShell's `Start-Process`, in a hidden window. Otherwise Copilot would wait for the Maven Daemon, which goes on running after the hook, until the timeout. It adds less than half a second to each check. Without PowerShell, `mvnd` runs as in the other agents.
 
 `interlint` must be on the `PATH` that Copilot runs hooks with.
 
