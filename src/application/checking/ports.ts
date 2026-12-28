@@ -158,8 +158,8 @@ export interface ReportReader {
    */
   readFresh?(projectDir: string, command: string, sinceMs: number): ReportResult | undefined
   /**
-   * Removes the reports a run limited to the edited files wrote since `before`, once read, so `readFresh` never takes
-   * them for those of a whole build. The reports of tools an `EditScope` never limits stay.
+   * Removes the reports a run limited to the edited files wrote since `before`, once read, or makes them count as old,
+   * so `readFresh` never takes them for those of a whole build. The reports of tools an `EditScope` never limits stay.
    */
   discardPartial?(projectDir: string, before: ReportSnapshot): void
   /**
