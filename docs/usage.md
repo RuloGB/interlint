@@ -59,7 +59,7 @@ Next step: open Codex in this project and paste this prompt:
 
 The skill adds the tools you accept, writes the checks you approve and creates `interlint.yaml`. You do not run `init` again. See [Turn the rules of AGENTS.md into checks](rules-skill.md).
 
-Until `interlint.yaml` exists, the agent's hooks do nothing and say nothing. If it goes away in a session that started with it or created it, they report it.
+Until `interlint.yaml` exists, the agent's hooks do nothing and say nothing. From then on, if the file goes away, they report in every session that it is not found: put it back, or run `init` again to start over.
 
 ### The checks it finds
 
@@ -101,6 +101,7 @@ checks:
 - In an npm project with dependency-cruiser, it writes a `depcruise` check that runs after each edit. See [dependency-cruiser](#dependency-cruiser).
 - It lists the files that define your rules under `protected:`: the `@ArchTest` classes, the rule files the build's Checkstyle, PMD and SpotBugs settings name (`configLocation`, `suppressionsLocation`, `ruleset`, `excludeFilterFile`, `includeFilterFile`) when the project holds them (a path may start with `${project.basedir}`, `${maven.multiModuleProjectDirectory}` or `${session.executionRootDirectory}`; one with any other property is left out), and the ESLint and dependency-cruiser configuration. `pom.xml` and `package.json` stay out. See [Protected files](#protected-files).
 - Without a Maven project, or an npm project with ESLint or dependency-cruiser, it says so, writes nothing and exits with 2.
+- When the skill cannot be written, it says why. The checks work without it, so `init` still exits with 0. In a project without checks it exits with 2: correct the problem and run `init` again.
 - It prints what it detected and which files it wrote, left unchanged or kept. `--cwd <dir>` runs it on another directory.
 
 The generated file is yours: edit it to change `when` or the command.

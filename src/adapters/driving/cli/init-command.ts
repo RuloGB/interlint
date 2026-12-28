@@ -38,10 +38,7 @@ const NO_NPM_PROJECT =
 /** Without an agent, `init` cannot tell where the hooks and the skill go. */
 const NO_AGENT = `init needs the agent you use. Run one of these:
 
-  interlint init --agent claude-code
-  interlint init --agent copilot
-  interlint init --agent codex
-  interlint init --agent opencode`
+${AGENTS.map((agent) => `  interlint init --agent ${agent}`).join("\n")}`
 
 export function init(args: string[], io: Io, deps: InitDeps): number {
   const { values } = parseInitArgs(args)
@@ -84,7 +81,8 @@ export function init(args: string[], io: Io, deps: InitDeps): number {
       ...(result.skill.status === "failed" ? [] : nextStep(AGENT_NAMES[agent as Agent], hasChecks)),
     ].join("\n"),
   )
-  return EXIT.passed
+  // Without checks nor the skill that creates them, nothing would ever run: a script has to know.
+  return !hasChecks && result.skill.status === "failed" ? EXIT.error : EXIT.passed
 }
 
 type Written = Extract<InitResult, { status: "written" }>

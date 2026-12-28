@@ -18,6 +18,8 @@ beforeEach(() => {
   projectDir = mkdtempSync(join(tmpdir(), "interlint-no-config-"))
   stateDir = mkdtempSync(join(tmpdir(), "interlint-no-config-state-"))
   for (const name of ["LOCALAPPDATA", "XDG_STATE_HOME", "TMPDIR", "TEMP", "TMP"]) vi.stubEnv(name, stateDir)
+  // The home where `init` installs the skill.
+  for (const name of ["HOME", "USERPROFILE"]) vi.stubEnv(name, stateDir)
   for (const name of ["CLAUDE_PROJECT_DIR", "COPILOT_PROJECT_DIR", "COPILOT_CLI"]) vi.stubEnv(name, "")
 })
 
@@ -117,6 +119,38 @@ describe("the checks created in the middle of a session", () => {
     expect(`${stdout}${stderr}`).not.toContain("rules")
   })
 
+  it.each(Object.keys(INPUTS))("%s: run when the user paused and resumed the session before they were there", async (agent) => {
+    await run(["hook", agent, "session-start"], INPUTS[agent]!())
+    await run(["hook", agent, "user-prompt"], { ...INPUTS[agent]!(), prompt: "interlint: pause" })
+    const resumed = await run(["hook", agent, "user-prompt"], { ...INPUTS[agent]!(), prompt: "interlint: resume" })
+    expect(resumed.exitCode).toBe(0)
+    expect(`${resumed.stdout}${resumed.stderr}`).toContain("active again")
+    writeConfig(FAILING)
+    mkdirSync(join(projectDir, "src", "main", "java"), { recursive: true })
+    writeFileSync(order(), "class Order {}\n")
+    await run(["hook", agent, "post-edit"], INPUTS[agent]!())
+
+    const { stdout, stderr } = await run(["hook", agent, "stop"], INPUTS[agent]!())
+
+    expect(`${stdout}${stderr}`).toContain("rules")
+  })
+
+  it("run for the OpenCode plugin when the user paused and resumed the session before they were there", async () => {
+    const context = { agent: "opencode", session: "s1" }
+    for (const when of ["pause", "resume"]) {
+      expect(await run(["check", "--when", when, "--agent-context"], context)).toEqual(SILENT)
+    }
+    writeConfig(FAILING)
+    mkdirSync(join(projectDir, "src", "main", "java"), { recursive: true })
+    writeFileSync(order(), "class Order {}\n")
+    await run(["check", "--when", "edit", "--file", "src/main/java/Order.java", "--agent-context"], context)
+
+    const { exitCode, stdout } = await run(["check", "--when", "task-end", "--changed", "--agent-context"], context)
+
+    expect(exitCode).toBe(1)
+    expect(stdout).toContain("rules")
+  })
+
   it.each(Object.keys(INPUTS))("%s: run from then on, and interlint.yaml is not a change to approve", async (agent) => {
     await run(["hook", agent, "session-start"], INPUTS[agent]!())
     writeConfig(FAILING)
@@ -144,18 +178,41 @@ describe("an interlint.yaml that should be there or is wrong", () => {
     expect(stderr).toContain("interlint.yaml not found")
   })
 
-  it.each(Object.keys(INPUTS))("%s: is reported when it goes away in the session that created it", async (agent) => {
+  it.each(Object.keys(INPUTS))("%s: is reported when it goes away in the session that created it, and in the next ones", async (agent) => {
     await run(["hook", agent, "session-start"], INPUTS[agent]!())
     writeConfig(FAILING)
     await run(["hook", agent, "post-edit"], INPUTS[agent]!())
     rmSync(join(projectDir, "interlint.yaml"))
 
     const { exitCode, stderr } = await run(["hook", agent, "stop"], INPUTS[agent]!())
-    const other = await run(["hook", agent, "stop"], { ...INPUTS[agent]!(), session_id: "s2", sessionId: "s2" })
+    const next = await run(["hook", agent, "session-start"], { ...INPUTS[agent]!(), session_id: "s2", sessionId: "s2" })
 
-    expect(exitCode).toBe(1)
+    expect([exitCode, next.exitCode]).toEqual([1, 1])
     expect(stderr).toContain("interlint.yaml not found")
-    expect(other).toEqual(SILENT)
+    expect(next.stderr).toContain("interlint.yaml not found")
+  })
+
+  it.each(Object.keys(INPUTS))("%s: is not reported any more once init sets the project up again", async (agent) => {
+    writeFileSync(join(projectDir, "pom.xml"), "<project><modelVersion>4.0.0</modelVersion></project>")
+    writeConfig(FAILING)
+    await run(["hook", agent, "session-start"], INPUTS[agent]!())
+    rmSync(join(projectDir, "interlint.yaml"))
+    expect((await run(["hook", agent, "stop"], INPUTS[agent]!())).exitCode).toBe(1)
+
+    expect((await run(["init", "--agent", agent], {})).stdout).toContain("No checks yet")
+
+    expect(await run(["hook", agent, "session-start"], INPUTS[agent]!())).toEqual(SILENT)
+    expect(await run(["hook", agent, "stop"], INPUTS[agent]!())).toEqual(SILENT)
+  })
+
+  it("is still reported after init when it is there", async () => {
+    writeFileSync(join(projectDir, "pom.xml"), "<project><modelVersion>4.0.0</modelVersion></project>")
+    writeConfig(FAILING)
+    await run(["hook", "codex", "session-start"], INPUTS.codex!())
+    await run(["init", "--agent", "codex"], {})
+    rmSync(join(projectDir, "interlint.yaml"))
+
+    expect((await run(["hook", "codex", "stop"], INPUTS.codex!())).exitCode).toBe(1)
   })
 
   it("is reported to the OpenCode plugin when it goes away in the session that created it", async () => {

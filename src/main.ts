@@ -35,6 +35,7 @@ import { interlintVersion } from "./adapters/driven/state/interlint-version.js"
 import { filePendingEdits } from "./adapters/driven/state/pending-edits.js"
 import { withProjectLock } from "./adapters/driven/state/project-lock.js"
 import { fileProtectedBaselines } from "./adapters/driven/state/protected-baselines.js"
+import { fileSetUpProjects } from "./adapters/driven/state/set-up-projects.js"
 import { fileTurnEnds } from "./adapters/driven/state/turn-ends.js"
 import { stateLocation, userStateDir } from "./adapters/driven/state/user-state.js"
 import { CONFIG_FILE, loadConfig, yamlConfigFile } from "./adapters/driven/yaml-config/config.js"
@@ -43,6 +44,8 @@ import type { Io } from "./adapters/driving/cli/cli-io.js"
 import type { CheckProjectDeps } from "./application/checking/check-project.js"
 
 /** Wires the use cases to their adapters. This file is the only place that knows both. */
+const setUps = fileSetUpProjects()
+
 const checking: CheckProjectDeps = {
   loadConfig,
   run: runCommand,
@@ -64,7 +67,7 @@ const checking: CheckProjectDeps = {
   metrics: fileMetrics(),
   protection: { files: diskProtectedFiles, baselines: fileProtectedBaselines() },
   resumes: fileProtectedBaselines(() => userStateDir(), "resumed"),
-  setUps: fileProtectedBaselines(() => userStateDir(), "set-up"),
+  setUps,
   turns: fileTurnEnds(),
 }
 
@@ -103,6 +106,7 @@ const DEPS: CliDeps = {
     agents,
     skills,
     hasExecutable: lookupExecutable,
+    resetSetUp: setUps.remove,
   },
   doctor: {
     nodeVersion: () => process.versions.node,

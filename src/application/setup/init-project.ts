@@ -12,6 +12,7 @@ import type {
   ProjectFiles,
   ProjectScanner,
   ScannedProject,
+  SetUpReset,
   UserSkill,
 } from "./ports.js"
 
@@ -34,6 +35,7 @@ export interface InitDeps {
   agents: Record<Agent, AgentFiles>
   skills: Record<Agent, () => UserSkill>
   hasExecutable: ExecutableLookup
+  resetSetUp: SetUpReset
 }
 
 export interface InitRequest {
@@ -91,6 +93,8 @@ export function initProject(projectDir: string, { agent, force }: InitRequest, d
   files.forEach((file, index) => {
     if (states[index] !== "unchanged") deps.files.write(projectDir, file)
   })
+
+  if (checks.length === 0 && configState === "new") deps.resetSetUp(projectDir)
 
   return {
     status: "written",

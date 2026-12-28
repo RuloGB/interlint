@@ -4,8 +4,8 @@ import { type CheckProjectDeps, checkProject, startSession } from "../../../appl
 import { protectedAmong } from "../../../application/checking/protected-files.js"
 import {
   type FeedbackDeps,
-  isSetUp,
   pauseSession,
+  recordSetUp,
   resumeSession,
   subagentCheckFiles,
   subagentStart,
@@ -24,7 +24,7 @@ export async function check(args: string[], io: Io, deps: CheckProjectDeps, feed
   const projectDir = resolve(io.cwd, values.cwd ?? ".")
   const agent = values["agent-context"] === true && io.stdin ? agentContextOf(await io.stdin()) : undefined
   const rootSession = values["root-session"]
-  const setUp = () => isSetUp(projectDir, rootSession ?? agent?.session, deps)
+  const setUp = () => recordSetUp(projectDir, deps)
   if (when === "session-start" || when === "pre-edit") {
     return setUp() ? forPlugin(when, agent, values.file ?? [], io, projectDir, deps) : EXIT.passed
   }

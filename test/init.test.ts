@@ -88,10 +88,10 @@ describe("interlint init without --agent", () => {
       stderr: [
         "interlint: init needs the agent you use. Run one of these:",
         "",
+        "  interlint init --agent opencode",
         "  interlint init --agent claude-code",
         "  interlint init --agent copilot",
         "  interlint init --agent codex",
-        "  interlint init --agent opencode",
         "",
       ].join("\n"),
     })
@@ -179,12 +179,12 @@ describe("interlint init in a project without linters", () => {
     }
   })
 
-  it("asks to run init again when the skill cannot be installed", async () => {
+  it("fails and asks to run init again when the skill cannot be installed, since nothing would be checked", async () => {
     writeFileSync(join(homeDir, ".claude"), "a file where the folder should be")
 
     const { exitCode, stdout } = await run("init", "--agent", "claude-code")
 
-    expect(exitCode).toBe(0)
+    expect(exitCode).toBe(2)
     expect(stdout).toMatch(/~\/\.claude\/skills\/interlint-rules could not be written: .+\. Correct it and run init again\./)
     expect(stdout).not.toContain("Next step")
   })
@@ -738,6 +738,7 @@ describe("the interlint-rules skill init installs", () => {
       agents: { opencode: agentFile, "claude-code": agentFile, copilot: agentFile, codex: agentFile },
       skills: { opencode: skill, "claude-code": skill, copilot: skill, codex: skill },
       hasExecutable: () => true,
+      resetSetUp: () => {},
     })
 
     expect(result).toMatchObject({
