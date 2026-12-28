@@ -7,10 +7,15 @@ import type { RuleFailure, Violation } from "../../../domain/violation.js"
 /** The severity of a violation the project does not accept. `warn`, `info` and `ignore` are accepted. */
 const ERROR = "error"
 /**
- * The issue dependency-cruiser gives when the project needs a TypeScript compiler it does not support, such as
- * TypeScript 7. It then leaves out the TypeScript sources, and exits 0 without their violations.
+ * The issues dependency-cruiser gives when the configuration asks for a compiler that is missing or not supported, such
+ * as TypeScript 7.0. Which one depends on the options that ask for it, such as `tsPreCompilationDeps` or `tsConfig`.
  */
-const MISSING_TYPESCRIPT = "missing-typescript-transpiler"
+const MISSING_TYPESCRIPT: ReadonlySet<unknown> = new Set([
+  "missing-tsc-transpiler",
+  "missing-typescript-transpiler",
+  "missing-swc-transpiler",
+])
+const TYPESCRIPT = ".ts"
 
 /** What dependency-cruiser's report holds for the check. */
 export interface DepcruiseReport {
@@ -108,9 +113,18 @@ export function parseDepcruiseJson(json: string): DepcruiseReport {
   return { cruised: true, failures: [...byRule.values()] }
 }
 
+/**
+ * Whether it left out the TypeScript sources, and exited 0 without their violations. The issue alone does not tell:
+ * another compiler, such as swc in place of TypeScript, may have read them.
+ */
 function missesTypescript(environment: unknown): boolean {
   if (!isRecord(environment) || !Array.isArray(environment.issues)) return false
-  return environment.issues.some((issue: unknown) => isRecord(issue) && issue.name === MISSING_TYPESCRIPT)
+  return environment.issues.some((issue: unknown) => isRecord(issue) && MISSING_TYPESCRIPT.has(issue.name)) && !readsTypescript(environment)
+}
+
+function readsTypescript({ extensionsFound }: Record<string, unknown>): boolean {
+  if (!Array.isArray(extensionsFound)) return false
+  return extensionsFound.some((entry: unknown) => isRecord(entry) && entry.extension === TYPESCRIPT && entry.available === true)
 }
 
 /** The comment the team wrote for each rule, which says why the dependency is forbidden. */

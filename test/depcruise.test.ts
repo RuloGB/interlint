@@ -58,7 +58,7 @@ const appToInfra: Violation = {
 /** dependency-cruiser's JSON report, as `-T json` writes it, with the parts the reader uses. */
 function report(
   violations: Violation[],
-  options: { totalCruised?: number; comments?: Record<string, string>; issues?: string[] } = {},
+  options: { totalCruised?: number; comments?: Record<string, string>; issues?: string[]; readsTypescript?: boolean } = {},
 ) {
   const forbidden = Object.entries(options.comments ?? {}).map(([name, comment]) => ({ name, comment, severity: "error" }))
   return {
@@ -70,7 +70,15 @@ function report(
       ruleSetUsed: { forbidden },
       ...(options.issues === undefined
         ? {}
-        : { environment: { issues: options.issues.map((name) => ({ name, severity: "warn", description: name })) } }),
+        : {
+            environment: {
+              extensionsFound: [
+                { extension: ".js", available: true },
+                { extension: ".ts", available: options.readsTypescript ?? false },
+              ],
+              issues: options.issues.map((name) => ({ name, severity: "warn", description: name })),
+            },
+          }),
     },
   }
 }
@@ -168,10 +176,29 @@ describe("parseDepcruiseJson", () => {
     expect(parseDepcruiseJson(JSON.stringify(report([], { totalCruised: 0 })))).toEqual({ cruised: false, failures: [] })
   })
 
-  it("tells a run without a TypeScript compiler it supports, which analyzes only the JavaScript files", () => {
-    const json = JSON.stringify(report([], { totalCruised: 1, issues: ["missing-typescript-transpiler"] }))
+  // The name depends on the configuration: with `tsPreCompilationDeps`, which `depcruise --init` writes, it is the first.
+  it.each([["missing-tsc-transpiler"], ["missing-typescript-transpiler"], ["missing-swc-transpiler"]])(
+    "tells a run without a TypeScript compiler it supports, which analyzes only the JavaScript files, with %s",
+    (issue) => {
+      const json = JSON.stringify(report([], { totalCruised: 1, issues: [issue] }))
 
-    expect(parseDepcruiseJson(json)).toEqual({ cruised: false, failures: [] })
+      expect(parseDepcruiseJson(json)).toEqual({ cruised: false, failures: [] })
+    },
+  )
+
+  it.each([["missing-tsc-transpiler"], ["missing-typescript-transpiler"], ["missing-swc-transpiler"]])(
+    "reads the violations when another compiler analyzed the TypeScript files, with %s",
+    (issue) => {
+      const { cruised, failures } = parseDepcruiseJson(JSON.stringify(report([domainToInfra], { issues: [issue], readsTypescript: true })))
+
+      expect(cruised).toBe(true)
+      expect(failures).toHaveLength(1)
+    },
+  )
+
+  it("reads a JavaScript project without a TypeScript compiler, which it does not need", () => {
+    expect(parseDepcruiseJson(JSON.stringify(report([], { issues: [] })))).toEqual({ cruised: true, failures: [] })
+    expect(parseDepcruiseJson(JSON.stringify(report([], { issues: ["missing-babel-transpiler"] })))).toEqual({ cruised: true, failures: [] })
   })
 
   it("gives nothing for a report that is not dependency-cruiser's JSON", () => {
