@@ -196,6 +196,12 @@ export type ProtectedFiles = (projectDir: string, patterns: readonly string[]) =
 export type ResumeBaselines = ProtectedBaselines
 
 /**
+ * The main sessions whose hooks saw the project's `interlint.yaml`, kept per project and session with an empty
+ * fingerprint. Kept apart from the protected files' one, which only a session that started with the file has.
+ */
+export type SetUpSessions = ProtectedBaselines
+
+/**
  * A main session as its last turn ended: the fingerprint of each project, by the directory its checks run in, that the
  * session left with nothing to check, and the protected files' fingerprint.
  */

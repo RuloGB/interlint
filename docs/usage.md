@@ -59,7 +59,7 @@ Next step: open Codex in this project and paste this prompt:
 
 The skill adds the tools you accept, writes the checks you approve and creates `interlint.yaml`. You do not run `init` again. See [Turn the rules of AGENTS.md into checks](rules-skill.md).
 
-Until `interlint.yaml` exists, the agent's hooks do nothing and say nothing. If it goes away in the middle of a session that started with it, they report it.
+Until `interlint.yaml` exists, the agent's hooks do nothing and say nothing. If it goes away in a session that started with it or created it, they report it.
 
 ### The checks it finds
 

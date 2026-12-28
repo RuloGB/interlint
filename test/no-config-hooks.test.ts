@@ -144,6 +144,33 @@ describe("an interlint.yaml that should be there or is wrong", () => {
     expect(stderr).toContain("interlint.yaml not found")
   })
 
+  it.each(Object.keys(INPUTS))("%s: is reported when it goes away in the session that created it", async (agent) => {
+    await run(["hook", agent, "session-start"], INPUTS[agent]!())
+    writeConfig(FAILING)
+    await run(["hook", agent, "post-edit"], INPUTS[agent]!())
+    rmSync(join(projectDir, "interlint.yaml"))
+
+    const { exitCode, stderr } = await run(["hook", agent, "stop"], INPUTS[agent]!())
+    const other = await run(["hook", agent, "stop"], { ...INPUTS[agent]!(), session_id: "s2", sessionId: "s2" })
+
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain("interlint.yaml not found")
+    expect(other).toEqual(SILENT)
+  })
+
+  it("is reported to the OpenCode plugin when it goes away in the session that created it", async () => {
+    const context = { agent: "opencode", session: "s1" }
+    await run(["check", "--when", "session-start", "--agent-context"], context)
+    writeConfig(FAILING)
+    await run(["check", "--when", "edit", "--file", "src/main/java/Order.java", "--agent-context"], context)
+    rmSync(join(projectDir, "interlint.yaml"))
+
+    const { exitCode, stderr } = await run(["check", "--when", "task-end", "--changed", "--agent-context"], context)
+
+    expect(exitCode).toBe(2)
+    expect(stderr).toContain("interlint.yaml not found")
+  })
+
   it("is reported to the OpenCode plugin too", async () => {
     const context = { agent: "opencode", session: "s1" }
     writeConfig(FAILING)

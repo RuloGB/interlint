@@ -64,6 +64,7 @@ const checking: CheckProjectDeps = {
   metrics: fileMetrics(),
   protection: { files: diskProtectedFiles, baselines: fileProtectedBaselines() },
   resumes: fileProtectedBaselines(() => userStateDir(), "resumed"),
+  setUps: fileProtectedBaselines(() => userStateDir(), "set-up"),
   turns: fileTurnEnds(),
 }
 
