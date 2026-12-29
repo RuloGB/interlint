@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="assets/logo/interlint-banner.svg" alt="Interlint: your AI agent breaks your project rules. Make it fix them before it moves on." width="100%">
+  <img src="assets/logo/interlint-banner.svg" alt="Interlint: your AGENTS.md rules are only a request. Turn them into deterministic checks." width="100%">
 </h1>
 
 <p align="center">
