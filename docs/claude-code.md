@@ -1,6 +1,6 @@
 # Claude Code
 
-Interlint works with Claude Code through six hooks in the project's settings.
+Interlint works with Claude Code through seven hooks in the project's settings.
 
 ## Set it up
 
@@ -8,7 +8,7 @@ Interlint works with Claude Code through six hooks in the project's settings.
 interlint init --agent claude-code
 ```
 
-Besides `interlint.yaml` (see [Using Interlint](usage.md)), this adds seven hooks to the project's `.claude/settings.json`, the one you commit:
+Besides `interlint.yaml`, when the project has a linter (see [Using Interlint](usage.md#interlint-init)), this adds seven hooks to the project's `.claude/settings.json`, the one you commit:
 
 ```json
 {
@@ -60,6 +60,8 @@ Besides `interlint.yaml` (see [Using Interlint](usage.md)), this adds seven hook
 - If you edited `interlint.yaml`, `init --agent claude-code` keeps it and still writes the hooks. Only `--force` replaces it.
 - If the file is not valid JSON, `init` writes nothing.
 
+`init` also installs the `interlint-rules` skill in your user's folder, outside the project. It [turns the rules of your `AGENTS.md` into checks](rules-skill.md): type `/interlint-rules`.
+
 `interlint` must be on the `PATH` that Claude Code runs hooks with.
 
 GitHub Copilot also runs the hooks in `.claude/settings.json`. When it does, `interlint hook claude-code` does nothing: set up Copilot with `init --agent copilot` (see [GitHub Copilot](copilot.md)).
@@ -92,4 +94,4 @@ Each check the hooks run is kept in your [metrics](usage.md#metrics) with `agent
 |---|---|
 | 0 | The checks passed, or no check reads the edited file. For `session-start`, the hashes were kept. For `pre-edit`, stdout holds `"permissionDecision": "ask"` with the question for you when the edit changes a protected file, and is empty otherwise. A message for you, if any, is on stdout as `systemMessage`. For `post-edit`, it is also the code when a check failed: stdout holds `"decision": "block"` with the failures for Claude as `reason`, and the checks that failed for you as `systemMessage` |
 | 2 | A check failed at `stop` or `subagent-stop`: the failures go to Claude on stderr, and it cannot stop yet |
-| 1 | Interlint could not run, for example without `interlint.yaml`. Claude Code shows it to you and does not block |
+| 1 | Interlint could not run, for example with an `interlint.yaml` that is not valid. Claude Code shows it to you and does not block |

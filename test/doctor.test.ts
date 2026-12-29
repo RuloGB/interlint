@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { claudeCodeSettingsFiles } from "../src/adapters/driven/agents/claude-code-settings.js"
+import { claudeCodeSkill } from "../src/adapters/driven/agents/user-skill.js"
 import { readProjectFile, writeProjectFile } from "../src/adapters/driven/fs/project-files.js"
 import { findsNpxTool } from "../src/adapters/driven/npm/package-bin.js"
 import { stateLocation } from "../src/adapters/driven/state/user-state.js"
@@ -25,8 +26,15 @@ function fakeDeps(overrides: Partial<DoctorDeps> = {}, disk: Record<string, stri
   const files: Record<string, string> = {
     "interlint.yaml": "checks: []",
     ".claude/settings.json": `{"hooks":{"Stop":[{"hooks":[{"command":"interlint hook claude-code stop"}]}]}}`,
+    "~/.claude/SKILL.md": "skill",
+    "~/.agents/SKILL.md": "skill",
     ...disk,
   }
+  const skill = (folder: string) => () => ({
+    label: `~/${folder}/skills/interlint-rules`,
+    dir: `/home/me/${folder}`,
+    files: () => [{ path: `~/${folder}/SKILL.md`, content: "skill", replace: true }],
+  })
   const planned = (path: string, content: string) => () => [{ path, content, replace: true }]
   return {
     nodeVersion: () => "22.11.0",
@@ -47,6 +55,7 @@ function fakeDeps(overrides: Partial<DoctorDeps> = {}, disk: Record<string, stri
       copilot: planned(".github/hooks/interlint.json", `{"interlint":true}`),
       codex: planned(".codex/hooks.json", `{"interlint":true}`),
     },
+    skills: { "claude-code": skill(".claude"), opencode: skill(".agents"), copilot: skill(".agents"), codex: skill(".agents") },
     files: {
       stateOf: (_, file) => {
         const current = files[file.path]
@@ -105,7 +114,7 @@ describe("diagnose", () => {
     const deps = fakeDeps({ readFile: (_, path) => (path === "interlint.yaml" ? undefined : fakeDeps().readFile("", path)) })
 
     expect(errors(deps)).toEqual([
-      { status: "error", text: "interlint.yaml not found", fix: "run `interlint init` to detect the checks and write it" },
+      { status: "error", text: "interlint.yaml not found", fix: "run `interlint init --agent <agent>`, with opencode, claude-code, copilot or codex as the agent, and follow the next step it gives" },
     ])
   })
 
@@ -190,6 +199,17 @@ describe("diagnose", () => {
     ])
   })
 
+  it("only warns when Interlint's own copy of the skill cannot be read", () => {
+    const base = fakeDeps()
+    const broken = () => ({ ...base.skills["claude-code"](), files: () => { throw new Error("ENOENT: skills") } })
+    const deps = fakeDeps({ skills: { ...base.skills, "claude-code": broken } })
+
+    expect(errors(deps)).toEqual([])
+    expect(diagnose("/project", deps).sections.flatMap(({ findings }) => findings)).toContainEqual(
+      expect.objectContaining({ status: "warning", text: expect.stringContaining("cannot be read: ENOENT: skills") }),
+    )
+  })
+
   it("says an agent's file that cannot be read cannot be read", () => {
     const base = fakeDeps()
     const deps = fakeDeps({
@@ -231,6 +251,28 @@ describe("diagnose", () => {
     expect(findings(deps).filter(({ text }) => text.startsWith("Claude Code") || text.startsWith("Codex"))).toEqual([
       { status: "ok", text: "Claude Code: .claude/settings.json is up to date" },
       { status: "ok", text: "Codex: .codex/hooks.json is up to date" },
+    ])
+  })
+
+  it("tells once about the skill the agents set up share, in the user's folder", () => {
+    const deps = fakeDeps({}, { ".codex/hooks.json": `{"interlint":true}`, ".github/hooks/interlint.json": `{"interlint":true}` })
+
+    expect(findings(deps).filter(({ text }) => text.startsWith("skill"))).toEqual([
+      { status: "ok", text: "skill ~/.claude/skills/interlint-rules is up to date" },
+      { status: "ok", text: "skill ~/.agents/skills/interlint-rules is up to date" },
+    ])
+  })
+
+  it("only warns about a skill of another version, since the checks work without it", () => {
+    const deps = fakeDeps({}, { "~/.claude/SKILL.md": "older" })
+
+    expect(errors(deps)).toEqual([])
+    expect(warnings(deps)).toEqual([
+      {
+        status: "warning",
+        text: "skill ~/.claude/skills/interlint-rules is from another version of Interlint",
+        fix: "run `interlint init --agent claude-code`",
+      },
     ])
   })
 
@@ -278,7 +320,7 @@ describe("diagnose", () => {
       {
         status: "error",
         text: "no agent is set up to run Interlint",
-        fix: "run `interlint init --agent opencode|claude-code|copilot|codex`",
+        fix: "run `interlint init --agent <agent>`, with opencode, claude-code, copilot or codex as the agent",
       },
     ])
   })
@@ -495,8 +537,12 @@ describe("interlint doctor", () => {
   let projectDir: string
   let stateDir: string
   let binDir: string
+  let homeDir: string
 
   beforeEach(() => {
+    homeDir = mkdtempSync(join(tmpdir(), "interlint-doctor-home-"))
+    vi.stubEnv("HOME", homeDir)
+    vi.stubEnv("USERPROFILE", homeDir)
     projectDir = mkdtempSync(join(tmpdir(), "interlint-doctor-"))
     stateDir = mkdtempSync(join(tmpdir(), "interlint-doctor-state-"))
     binDir = mkdtempSync(join(tmpdir(), "interlint-doctor-bin-"))
@@ -508,7 +554,7 @@ describe("interlint doctor", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs()
-    for (const dir of [projectDir, stateDir, binDir]) rmSync(dir, { recursive: true, force: true })
+    for (const dir of [projectDir, stateDir, binDir, homeDir]) rmSync(dir, { recursive: true, force: true })
   })
 
   function fakeExecutable(name: string) {
@@ -542,6 +588,8 @@ describe("interlint doctor", () => {
     )
     fakeExecutable("interlint")
     for (const file of claudeCodeSettingsFiles(projectDir)) writeProjectFile(projectDir, file)
+    const skill = claudeCodeSkill()
+    for (const file of skill.files()) writeProjectFile(skill.dir, file)
   }
 
   it("lists every finding as correct and exits 0 when everything is in place (S1)", async () => {
@@ -551,8 +599,32 @@ describe("interlint doctor", () => {
 
     expect(stdout).toContain("✓ check tests: node is found")
     expect(stdout).toContain("✓ Claude Code: .claude/settings.json is up to date")
+    expect(stdout).toContain("✓ skill ~/.claude/skills/interlint-rules is up to date")
     expect(stdout).toContain("Everything is in order.")
     expect(stdout).not.toContain("✗")
+    expect(exitCode).toBe(0)
+  })
+
+  it("warns and still exits 0 without the interlint-rules skill, as after cloning the project", async () => {
+    await setUpProject()
+    rmSync(join(homeDir, ".claude"), { recursive: true })
+
+    const { exitCode, stdout } = await run([])
+
+    expect(stdout).toContain("! skill ~/.claude/skills/interlint-rules is not installed")
+    expect(stdout).toContain("→ run `interlint init --agent claude-code`")
+    expect(exitCode).toBe(0)
+  })
+
+  it("warns about a skill it cannot read instead of failing", async () => {
+    await setUpProject()
+    const file = join(homeDir, ".claude", "skills", "interlint-rules", "SKILL.md")
+    rmSync(file)
+    mkdirSync(file)
+
+    const { exitCode, stdout } = await run([])
+
+    expect(stdout).toContain("! skill ~/.claude/skills/interlint-rules cannot be read: ")
     expect(exitCode).toBe(0)
   })
 
@@ -586,7 +658,7 @@ describe("interlint doctor", () => {
     const { exitCode, stdout } = await run([])
 
     expect(stdout).toContain("✗ interlint.yaml not found")
-    expect(stdout).toContain("→ run `interlint init` to detect the checks and write it")
+    expect(stdout).toContain("→ run `interlint init --agent <agent>`, with opencode, claude-code, copilot or codex as the agent, and follow the next step it gives")
     expect(exitCode).toBe(1)
   })
 

@@ -1,6 +1,7 @@
 import { resolve } from "node:path"
 import {
   afterEdit,
+  enterProject,
   type FeedbackDeps,
   mainStop,
   sessionStart,
@@ -10,7 +11,7 @@ import {
 } from "../../../application/feedback/agent-events.js"
 import type { AgentContext } from "../../../domain/metric.js"
 import { type Io, reportError, UsageError } from "../cli/cli-io.js"
-import { projectFiles } from "../cli/project-paths.js"
+import { agentProjectDir, projectFiles } from "../cli/project-paths.js"
 import { CODEX_HOOK_EVENTS, editNote, failedLine, hookEventNames, isHookEvent, withNotice, withPassed } from "../hooks/hook-text.js"
 import { type CodexHookInput, parseCodexHookInput } from "./hook-input.js"
 
@@ -53,8 +54,12 @@ export async function codexHook(args: string[], io: Io, deps: FeedbackDeps): Pro
     }
     const input = parseCodexHookInput(io.stdin ? await io.stdin() : "")
     // Codex sets no variable with the project's directory: it runs the hook in the session's working directory.
-    const projectDir = resolve(io.cwd, input.cwd ?? ".")
+    const cwd = resolve(io.cwd, input.cwd ?? ".")
+    const projectDir = agentProjectDir(cwd, deps.checking)
     const context = contextOf(input)
+
+    // The user's marks pause the session also before it has checks.
+    if (event !== "user-prompt" && !enterProject(projectDir, deps.checking)) return CODEX_HOOK_EXIT.pass
 
     // Codex also starts it for each subagent, with the session's ID: the fingerprint is kept only once.
     if (event === "session-start") {
@@ -81,7 +86,7 @@ export async function codexHook(args: string[], io: Io, deps: FeedbackDeps): Pro
       if (input.edits.length === 0) return CODEX_HOOK_EXIT.pass
       const linesWritten = new Map<string, number>()
       for (const { path, linesWritten: lines } of input.edits) {
-        for (const file of projectFiles(projectDir, projectDir, [path])) linesWritten.set(file, (linesWritten.get(file) ?? 0) + lines)
+        for (const file of projectFiles(cwd, projectDir, [path])) linesWritten.set(file, (linesWritten.get(file) ?? 0) + lines)
       }
       const changed = [...linesWritten.keys()]
       if (changed.length === 0) return CODEX_HOOK_EXIT.pass

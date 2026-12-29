@@ -7,19 +7,14 @@ import {
   type ExecutableLookup,
   type ProtectedFiles,
 } from "../checking/ports.js"
-import { AGENTS, type Agent } from "../setup/init-project.js"
-import { type AgentFiles, AgentSetupError, type ProjectFiles } from "../setup/ports.js"
+import { AGENT_NAMES, AGENTS, type Agent } from "../setup/init-project.js"
+import { type AgentFiles, AgentSetupError, type ProjectFiles, type UserSkill } from "../setup/ports.js"
+
+/** How to set an agent up. The names are apart from the command, so nobody pastes one with all of them. */
+const RUN_INIT = `run \`interlint init --agent <agent>\`, with ${AGENTS.slice(0, -1).join(", ")} or ${AGENTS.at(-1)} as the agent`
 
 /** The oldest Node major version Interlint runs on, as `package.json` declares it. */
 const MIN_NODE_MAJOR = 22
-
-/** The agents as their users know them. */
-const AGENT_NAMES: Record<Agent, string> = {
-  opencode: "OpenCode",
-  "claude-code": "Claude Code",
-  copilot: "GitHub Copilot",
-  codex: "Codex",
-}
 
 /** Whether the shell a check runs in finds the program `command` starts with, from `cwd`. */
 export type CommandLookup = (command: string, cwd: string) => boolean
@@ -62,6 +57,7 @@ export interface DoctorDeps {
   findsCommand: CommandLookup
   findsNpxTool: NpxToolLookup
   agents: Record<Agent, AgentFiles>
+  skills: Record<Agent, () => UserSkill>
   files: Pick<ProjectFiles, "stateOf">
   /** Tells where the state goes without creating anything. */
   state: () => StateLocation
@@ -160,7 +156,7 @@ function environmentFindings(deps: DoctorDeps, agentSetUp: boolean): Finding[] {
 function loadedConfig(projectDir: string, deps: DoctorDeps): { findings: Finding[]; value?: Config } {
   const file = deps.readFile(projectDir, deps.configFile)
   if (file === undefined) {
-    return { findings: [error(`${deps.configFile} not found`, "run `interlint init` to detect the checks and write it")] }
+    return { findings: [error(`${deps.configFile} not found`, `${RUN_INIT}, and follow the next step it gives`)] }
   }
   // Suggesting init here would replace a file the team wrote.
   if (typeof file !== "string") return { findings: [unreadable(deps.configFile, file)] }
@@ -223,7 +219,7 @@ function toolFinding(projectDir: string, check: Check, daemon: boolean, deps: Do
  */
 function agentFindings(projectDir: string, deps: DoctorDeps): { findings: Finding[]; setUp: boolean } {
   const findings: Finding[] = []
-  let setUp = false
+  const setUp: Agent[] = []
   for (const agent of AGENTS) {
     const name = AGENT_NAMES[agent]
     const fix = `run \`interlint init --agent ${agent}\``
@@ -233,7 +229,7 @@ function agentFindings(projectDir: string, deps: DoctorDeps): { findings: Findin
     } catch (failure) {
       if (!(failure instanceof AgentSetupError)) throw failure
       findings.push(error(`${name}: ${failure.message}`, `correct it, then ${fix}`))
-      setUp = true
+      setUp.push(agent)
       continue
     }
     const reads = planned.map((file) => ({ path: file.path, read: deps.readFile(projectDir, file.path) }))
@@ -242,22 +238,45 @@ function agentFindings(projectDir: string, deps: DoctorDeps): { findings: Findin
     const blocked = present.find(({ read }) => typeof read !== "string")
     if (blocked !== undefined) {
       findings.push(unreadable(`${name}: ${blocked.path}`, blocked.read as UnreadableFile))
-      setUp = true
+      setUp.push(agent)
       continue
     }
     const stale = planned.filter((file) => deps.files.stateOf(projectDir, file) !== "unchanged").map((file) => file.path)
     if (stale.length === 0) {
       findings.push(ok(`${name}: ${planned.map((file) => file.path).join(", ")} ${planned.length === 1 ? "is" : "are"} up to date`))
-      setUp = true
+      setUp.push(agent)
     } else if (!present.some(({ read }) => mentionsInterlint(read as string))) {
       findings.push(warning(`${name}: ${present.map((file) => file.path).join(", ")} has no Interlint hooks`, fix))
     } else {
       findings.push(error(`${name}: ${stale.join(", ")} ${stale.length === 1 ? "is" : "are"} missing or from another version of Interlint`, fix))
-      setUp = true
+      setUp.push(agent)
     }
   }
-  if (!setUp) findings.push(error("no agent is set up to run Interlint", `run \`interlint init --agent ${AGENTS.join("|")}\``))
-  return { findings, setUp }
+  if (setUp.length === 0) findings.push(error("no agent is set up to run Interlint", RUN_INIT))
+  return { findings: [...findings, ...skillFindings(setUp, deps)], setUp: setUp.length > 0 }
+}
+
+/**
+ * The `interlint-rules` skill in the user's folder of each agent set up, once for the agents that share a folder. The
+ * checks work without it, and each member of a team has their own copy, so one missing or outdated is only a warning.
+ */
+function skillFindings(agents: Agent[], deps: DoctorDeps): Finding[] {
+  const byFolder = new Map<string, { agent: Agent; skill: UserSkill }>()
+  for (const agent of agents) {
+    const skill = deps.skills[agent]()
+    if (!byFolder.has(skill.dir)) byFolder.set(skill.dir, { agent, skill })
+  }
+  return [...byFolder.values()].map(({ agent, skill }) => {
+    let states
+    try {
+      states = skill.files().map((file) => deps.files.stateOf(skill.dir, file))
+    } catch (failure) {
+      return warning(`skill ${skill.label} cannot be read: ${(failure as Error).message}`, "make it readable for your user")
+    }
+    if (states.every((state) => state === "unchanged")) return ok(`skill ${skill.label} is up to date`)
+    const problem = states.every((state) => state === "new") ? "is not installed" : "is from another version of Interlint"
+    return warning(`skill ${skill.label} ${problem}`, `run \`interlint init --agent ${agent}\``)
+  })
 }
 
 function stateFinding(deps: DoctorDeps): Finding {

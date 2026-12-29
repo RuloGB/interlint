@@ -7,6 +7,7 @@ import { codexHookFiles } from "./adapters/driven/agents/codex-hooks.js"
 import { copilotHookFiles } from "./adapters/driven/agents/copilot-hooks.js"
 import { copilotTranscriptModel } from "./adapters/driven/agents/copilot-transcript.js"
 import { openCodePluginFiles } from "./adapters/driven/agents/opencode-plugin-files.js"
+import { claudeCodeSkill, sharedSkill } from "./adapters/driven/agents/user-skill.js"
 import { depcruiseReader } from "./adapters/driven/depcruise/report-reader.js"
 import { eslintOnFiles } from "./adapters/driven/eslint/eslint-scope.js"
 import { eslintReader } from "./adapters/driven/eslint/report-reader.js"
@@ -34,12 +35,15 @@ import { interlintVersion } from "./adapters/driven/state/interlint-version.js"
 import { filePendingEdits } from "./adapters/driven/state/pending-edits.js"
 import { withProjectLock } from "./adapters/driven/state/project-lock.js"
 import { fileProtectedBaselines } from "./adapters/driven/state/protected-baselines.js"
+import { fileSetUpProjects } from "./adapters/driven/state/set-up-projects.js"
 import { fileTurnEnds } from "./adapters/driven/state/turn-ends.js"
 import { stateLocation, userStateDir } from "./adapters/driven/state/user-state.js"
 import { CONFIG_FILE, loadConfig, yamlConfigFile } from "./adapters/driven/yaml-config/config.js"
 import { type CliDeps, runCli } from "./adapters/driving/cli/cli.js"
 import type { Io } from "./adapters/driving/cli/cli-io.js"
 import type { CheckProjectDeps } from "./application/checking/check-project.js"
+
+const setUps = fileSetUpProjects()
 
 /** Wires the use cases to their adapters. This file is the only place that knows both. */
 const checking: CheckProjectDeps = {
@@ -63,6 +67,7 @@ const checking: CheckProjectDeps = {
   metrics: fileMetrics(),
   protection: { files: diskProtectedFiles, baselines: fileProtectedBaselines() },
   resumes: fileProtectedBaselines(() => userStateDir(), "resumed"),
+  setUps,
   turns: fileTurnEnds(),
 }
 
@@ -71,6 +76,13 @@ const agents = {
   "claude-code": claudeCodeSettingsFiles,
   copilot: copilotHookFiles,
   codex: codexHookFiles,
+}
+
+const skills = {
+  opencode: sharedSkill,
+  "claude-code": claudeCodeSkill,
+  copilot: sharedSkill,
+  codex: sharedSkill,
 }
 
 const DEPS: CliDeps = {
@@ -92,7 +104,9 @@ const DEPS: CliDeps = {
     files: diskProjectFiles,
     config: yamlConfigFile,
     agents,
+    skills,
     hasExecutable: lookupExecutable,
+    setUps,
   },
   doctor: {
     nodeVersion: () => process.versions.node,
@@ -105,6 +119,7 @@ const DEPS: CliDeps = {
     findsCommand: (command, cwd) => findsCommand(command, cwd),
     findsNpxTool,
     agents,
+    skills,
     files: diskProjectFiles,
     state: stateLocation,
     protectedFiles: diskProtectedFiles,

@@ -1,7 +1,7 @@
 {
   "name": "interlint",
-  "version": "1.24.1",
-  "description": "Make your AI coding agent fix the rules it breaks before it moves on. Runs your existing ArchUnit, Checkstyle and PMD checks inside Claude Code and OpenCode.",
+  "version": "2.0.0",
+  "description": "Turn the rules of your AGENTS.md into checks, and make your AI coding agent fix what it breaks before it moves on. Works with Claude Code, GitHub Copilot, Codex and OpenCode, on Maven and npm projects.",
   "type": "module",
   "license": "MIT",
   "author": "Raul Garcia Barciela",
@@ -16,10 +16,21 @@
   "keywords": [
     "ai",
     "coding-agent",
-    "archunit",
-    "opencode",
+    "agents-md",
     "claude-code",
+    "github-copilot",
+    "copilot",
+    "codex",
+    "opencode",
     "maven",
+    "archunit",
+    "checkstyle",
+    "pmd",
+    "spotbugs",
+    "jacoco",
+    "eslint",
+    "dependency-cruiser",
+    "architecture",
     "lint"
   ],
   "bin": {
@@ -28,7 +39,8 @@
   "files": [
     "dist",
     "docs",
-    "integrations"
+    "integrations",
+    "skills"
   ],
   "engines": {
     "node": ">=22"

@@ -9,10 +9,13 @@ import type { RuleFailure } from "../../domain/violation.js"
  */
 export type MetricsSink = (projectDir: string, metrics: CheckMetric[]) => void
 
-/** Reads the project's `interlint.yaml`. Throws `ConfigError` when it is missing or invalid. */
+/** Reads the project's `interlint.yaml`. Throws `ConfigError` when it is invalid, and `MissingConfigError` without one. */
 export type ConfigSource = (projectDir: string) => Config
 
 export class ConfigError extends Error {}
+
+/** There is no `interlint.yaml`. */
+export class MissingConfigError extends ConfigError {}
 
 export interface CommandResult {
   exitCode: number
@@ -201,6 +204,17 @@ export type ProtectedFiles = (projectDir: string, patterns: readonly string[]) =
  * (F26), kept per project and session. Kept apart from the change tracker, which every session of the project shares.
  */
 export type ResumeBaselines = ProtectedBaselines
+
+/**
+ * The projects whose `interlint.yaml` an agent's hooks have seen, kept across sessions: without the file, it tells one
+ * that lost it from one that never had it.
+ */
+export interface SetUpProjects {
+  has(projectDir: string): boolean
+  /** Never throws: a project that cannot be kept is one that never had the file. */
+  add(projectDir: string): void
+  remove(projectDir: string): void
+}
 
 /**
  * A main session as its last turn ended: the fingerprint of each project, by the directory its checks run in, that the

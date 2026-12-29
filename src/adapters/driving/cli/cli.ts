@@ -16,8 +16,8 @@ import { lock } from "./lock-command.js"
 import { metrics } from "./metrics-command.js"
 
 const USAGE = `Usage:
-  interlint init [--agent opencode|claude-code|copilot|codex] [--force] [--cwd <dir>]
-      Detect the project's checks, write interlint.yaml and set up the agent
+  interlint init --agent opencode|claude-code|copilot|codex [--force] [--cwd <dir>]
+      Set up the agent and its interlint-rules skill, and write interlint.yaml with the checks it detects
   interlint check [--when task-end] [--changed] [--file <path>...] [--cwd <dir>]
       Run every check in interlint.yaml
   interlint check --when edit --file <path>... [--cwd <dir>]
@@ -68,7 +68,7 @@ export async function runCli(args: string[], io: Io, deps: CliDeps): Promise<num
     if (command === "check") return await check(rest, io, deps.checking, deps.feedback)
     if (command === "init") return init(rest, io, deps.setup)
     if (command === "doctor") return doctor(rest, io, deps.doctor)
-    if (command === "lock") return await lock(rest, io, { lock: deps.checking.lock, runShell: deps.runShell, now: Date.now })
+    if (command === "lock") return await lock(rest, io, { lock: deps.checking.lock, runShell: deps.runShell, now: Date.now, checking: deps.checking })
     if (command === "hook" && rest[0] === "copilot") {
       return await copilotHook(rest, io, { ...deps.feedback, transcriptModel: deps.copilotTranscriptModel })
     }

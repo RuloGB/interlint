@@ -13,7 +13,7 @@ Copilot's hooks are in preview and may change. This page was tested on Windows, 
 interlint init --agent copilot
 ```
 
-Besides `interlint.yaml` (see [Using Interlint](usage.md)), this writes `.github/hooks/interlint.json`, which you commit:
+Besides `interlint.yaml`, when the project has a linter (see [Using Interlint](usage.md#interlint-init)), this writes `.github/hooks/interlint.json`, which you commit:
 
 ```json
 {
@@ -50,6 +50,8 @@ Besides `interlint.yaml` (see [Using Interlint](usage.md)), this writes `.github
 - If you edited `interlint.yaml`, `init --agent copilot` keeps it and still writes the hooks. Only `--force` replaces it.
 - `timeoutSec` gives Maven time. When a hook takes longer, Copilot goes on without it and does not block.
 - On Windows, Interlint starts `mvnd` through PowerShell's `Start-Process`, in a hidden window. Otherwise Copilot would wait for the Maven Daemon, which goes on running after the hook, until the timeout. It adds less than half a second to each check. Without PowerShell, `mvnd` runs as in the other agents.
+
+`init` also installs the `interlint-rules` skill in your user's folder, outside the project. It [turns the rules of your `AGENTS.md` into checks](rules-skill.md): type `/interlint-rules`.
 
 `interlint` must be on the `PATH` that Copilot runs hooks with.
 
@@ -125,4 +127,4 @@ Copilot also runs the hooks in `.claude/settings.json`. There they could not blo
 | Exit code | Meaning |
 |---|---|
 | 0 | The hook ran. For `pre-edit`, stdout holds `"permissionDecision": "ask"` with the question for you when the edit changes a protected file. For `pre-shell`, stdout holds `modifiedArgs` with the wrapped command when the command runs Maven. When a check failed, stdout holds the answer: `additionalContext` with the failures for `post-edit`, or `"decision": "block"` with the failures as `reason` for `stop` and `subagent-stop`. When a blocked subagent ends, stdout holds `modifiedResponse`, the answer the main agent gets. Before that answer, `user-prompt`, `post-edit`, `stop` and `subagent-stop` write the [lines for you](#what-you-see), one `{"type": "progress", "message": "..."}` per line, which Copilot keeps out of the answer |
-| 1 | Interlint could not run, for example without `interlint.yaml`. Copilot logs it and the agent goes on |
+| 1 | Interlint could not run, for example with an `interlint.yaml` that is not valid. Copilot logs it and the agent goes on |

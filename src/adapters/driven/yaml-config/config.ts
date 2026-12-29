@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse, stringify } from "yaml"
-import { ConfigError } from "../../../application/checking/ports.js"
+import { ConfigError, MissingConfigError } from "../../../application/checking/ports.js"
 import type { ConfigFile } from "../../../application/setup/ports.js"
 import { type Check, type Config, type Report, REPORTS, TASK_END_ONLY, WHENS } from "../../../domain/check.js"
 
@@ -17,7 +17,7 @@ export const yamlConfigFile: ConfigFile = { path: CONFIG_FILE, render: renderCon
 
 export function loadConfig(projectDir: string): Config {
   const path = join(projectDir, CONFIG_FILE)
-  if (!existsSync(path)) throw new ConfigError(`${CONFIG_FILE} not found in ${projectDir}`)
+  if (!existsSync(path)) throw new MissingConfigError(`${CONFIG_FILE} not found in ${projectDir}`)
 
   const text = readFileSync(path, "utf8")
   let raw: unknown

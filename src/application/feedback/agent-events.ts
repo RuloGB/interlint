@@ -16,7 +16,7 @@ import {
   startSession,
   startTurn,
 } from "../checking/check-project.js"
-import { ConfigError } from "../checking/ports.js"
+import { ConfigError, MissingConfigError } from "../checking/ports.js"
 import { protectedAmong } from "../checking/protected-files.js"
 import type {
   AgentRef,
@@ -48,6 +48,33 @@ const NOTHING: CheckResult = { report: "", notice: "", passed: "", failed: [] }
 /** Whether the user paused Interlint in the session. A hook without a session is never paused. */
 function isPaused(session: string | undefined, deps: FeedbackDeps): boolean {
   return session !== undefined && session !== "" && deps.pauses.isPaused(session)
+}
+
+/**
+ * Whether the agent's hooks have anything to do in the project. Not before it has an `interlint.yaml`: `init` installs
+ * the hooks in a project without linters, and the `interlint-rules` skill writes the file with the checks it creates.
+ * A project that was set up and has no file lost it: the hook goes on, reads it and reports that it is missing.
+ */
+export function isSetUp(projectDir: string, { loadConfig, setUps }: CheckProjectDeps): boolean {
+  try {
+    loadConfig(projectDir)
+    return true
+  } catch (error) {
+    if (error instanceof MissingConfigError) return setUps?.has(projectDir) === true
+    // One that is not valid is there: the hook that reads it reports it.
+    if (error instanceof ConfigError) return true
+    throw error
+  }
+}
+
+/**
+ * The first step of an agent's hook: whether it goes on in the project, which `isSetUp` answers. When it does, it keeps
+ * that the project is set up, so a later hook can tell that its `interlint.yaml` went away.
+ */
+export function enterProject(projectDir: string, deps: CheckProjectDeps): boolean {
+  if (!isSetUp(projectDir, deps)) return false
+  if (deps.setUps?.has(projectDir) === false) deps.setUps.add(projectDir)
+  return true
 }
 
 /** When the agent's session starts: keeps the protected files as they are, so its task end can tell what it changed. */

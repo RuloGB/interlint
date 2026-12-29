@@ -2,27 +2,46 @@
 // Packs Interlint as npm would publish it and runs `npx interlint init` from that package
 // in a clean Maven project outside this repository. Exits non-zero if any step fails.
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
 const ROOT = join(import.meta.dirname, "..")
 const AGENTS = {
-  opencode: ".opencode/plugins/interlint/index.ts",
-  "claude-code": ".claude/settings.json",
-  copilot: ".github/hooks/interlint.json",
+  opencode: [".opencode/plugins/interlint/index.ts"],
+  "claude-code": [".claude/settings.json"],
+  copilot: [".github/hooks/interlint.json"],
+  codex: [".codex/hooks.json"],
 }
+/** The skill each agent reads, in the user's home. */
+const SKILL_DIRS = {
+  opencode: ".agents/skills/interlint-rules",
+  "claude-code": ".claude/skills/interlint-rules",
+  copilot: ".agents/skills/interlint-rules",
+  codex: ".agents/skills/interlint-rules",
+}
+const SKILL_SOURCE = join(ROOT, "skills", "interlint-rules")
+/** Every file of the skill in this repository, relative to its folder. */
+const SKILL_FILES = readdirSync(SKILL_SOURCE, { recursive: true }).filter((file) => statSync(join(SKILL_SOURCE, file)).isFile())
 
 const scratch = mkdtempSync(join(tmpdir(), "interlint-pack-"))
 try {
   const tarball = pack()
-  for (const [agent, agentFile] of Object.entries(AGENTS)) {
+  const npmCache = run("npm", ["config", "get", "cache"], ROOT).trim()
+  for (const [agent, agentFiles] of Object.entries(AGENTS)) {
     const projectDir = mavenProject(agent)
-    run("npx", ["--yes", `--package=${tarball}`, "interlint", "init", "--agent", agent], projectDir)
-    for (const file of ["interlint.yaml", agentFile]) {
+    // A home of its own: the skill must not replace the one of whoever runs this.
+    const home = join(scratch, `home-${agent}`)
+    mkdirSync(home)
+    const env = { ...process.env, HOME: home, USERPROFILE: home, npm_config_cache: npmCache }
+    run("npx", ["--yes", `--package=${tarball}`, "interlint", "init", "--agent", agent], projectDir, env)
+    for (const file of ["interlint.yaml", ...agentFiles]) {
       if (!existsSync(join(projectDir, file))) fail(`init --agent ${agent} did not write ${file}`)
     }
-    console.log(`ok: npx interlint init --agent ${agent}`)
+    for (const file of SKILL_FILES) {
+      if (!existsSync(join(home, SKILL_DIRS[agent], file))) fail(`init --agent ${agent} did not install ${file} of the skill`)
+    }
+    console.log(`ok: npx interlint init --agent ${agent}, with the ${SKILL_FILES.length} files of the skill`)
   }
 } catch (error) {
   console.error(`pack-smoke: ${error.message}`)
@@ -64,11 +83,11 @@ function mavenProject(name) {
   return projectDir
 }
 
-function run(command, args, cwd) {
+function run(command, args, cwd, env = process.env) {
   const windows = process.platform === "win32"
   // On Windows npm and npx are .cmd scripts, which only run through a shell.
   const shellArgs = windows ? args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg)) : args
-  const result = spawnSync(command, shellArgs, { cwd, encoding: "utf8", shell: windows })
+  const result = spawnSync(command, shellArgs, { cwd, env, encoding: "utf8", shell: windows })
   if (result.status !== 0) {
     fail(`${command} ${args.join(" ")} exited with ${result.status}\n${result.stdout}\n${result.stderr}`)
   }

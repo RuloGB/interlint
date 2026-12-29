@@ -41,6 +41,8 @@ export type ProjectScanner = (rootDir: string) => MavenProject[]
 export interface NpmScan {
   /** False when the root is a Maven project: none is looked for inside one (decision 55). */
   searched: boolean
+  /** Whether a directory it looked in has a `package.json`: an npm project, with those tools or without them. */
+  present: boolean
   /** The root itself when it is one, or else each one below it, sorted by directory. */
   projects: NpmProject[]
   /**
@@ -60,5 +62,17 @@ export interface ConfigFile {
 
 /** The files that hook an agent up to Interlint. Throws `AgentSetupError` when the project's own files are unusable. */
 export type AgentFiles = (projectDir: string) => PlannedFile[]
+
+/**
+ * The `interlint-rules` skill, in the folder of the user's home where an agent looks for skills. It is not one of the
+ * project's files, so no repository has to version it.
+ */
+export interface UserSkill {
+  /** Where it goes, as the user knows it, such as `~/.agents/skills/interlint-rules`. */
+  label: string
+  dir: string
+  /** Its files, relative to `dir`. Reads them from the package, so it throws when the install is broken. */
+  files: () => PlannedFile[]
+}
 
 export class AgentSetupError extends Error {}

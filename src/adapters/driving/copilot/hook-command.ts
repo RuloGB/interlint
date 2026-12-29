@@ -2,6 +2,7 @@ import { resolve } from "node:path"
 import {
   afterEdit,
   beforeEdit,
+  enterProject,
   type FeedbackDeps,
   mainStop,
   sessionStart,
@@ -14,7 +15,7 @@ import { onlyMaven, runsMaven } from "../../../domain/agent-build.js"
 import type { AgentContext } from "../../../domain/metric.js"
 import { protectedEditQuestion } from "../../../domain/protected-files.js"
 import { type Io, reportError, UsageError } from "../cli/cli-io.js"
-import { plainPath, projectFiles } from "../cli/project-paths.js"
+import { agentProjectDir, plainPath, projectFiles } from "../cli/project-paths.js"
 import {
   COPILOT_HOOK_EVENTS,
   editNote,
@@ -87,8 +88,11 @@ export async function copilotHook(args: string[], io: Io, deps: FeedbackDeps): P
       throw new UsageError(`copilot hooks are ${hookEventNames(COPILOT_HOOK_EVENTS)} (got "${args.slice(1).join(" ")}")`)
     }
     const input = parseCopilotHookInput(io.stdin ? await io.stdin() : "")
-    const projectDir = resolve(io.cwd, plainPath(process.env.COPILOT_PROJECT_DIR || input.cwd || "."))
+    const projectDir = agentProjectDir(resolve(io.cwd, plainPath(process.env.COPILOT_PROJECT_DIR || input.cwd || ".")), deps.checking)
     const context = () => contextOf(input, deps)
+
+    // The user's marks pause the session also before it has checks.
+    if (event !== "user-prompt" && !enterProject(projectDir, deps.checking)) return COPILOT_HOOK_EXIT.pass
 
     if (event === "session-start") {
       sessionStart(projectDir, context(), deps)

@@ -2,7 +2,7 @@ import type { Config } from "../../domain/check.js"
 import type { AgentContext } from "../../domain/metric.js"
 import { formatProtectedChanges, formatProtectedEdit, PROTECTED_CHECK } from "../../domain/protected-files.js"
 import { formatNotices, formatOutcomes, formatPassed } from "./format-outcomes.js"
-import type { ConfigSource, TurnEnds } from "./ports.js"
+import type { ConfigSource, SetUpProjects, TurnEnds } from "./ports.js"
 import {
   type ProtectionDeps,
   protectedEdit,
@@ -26,6 +26,8 @@ export interface CheckProjectDeps extends CheckDeps {
   loadConfig: ConfigSource
   /** Absent, no file is protected. */
   protection?: ProtectionDeps
+  /** Absent, the agents' hooks never report a missing `interlint.yaml`. */
+  setUps?: SetUpProjects
   /** Absent, what changes between two turns of a session is checked like what the agent changes. */
   turns?: TurnEnds
 }

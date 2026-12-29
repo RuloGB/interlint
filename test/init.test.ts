@@ -2,22 +2,31 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { loadConfig } from "../src/adapters/driven/yaml-config/config.js"
+import { diskProjectFiles } from "../src/adapters/driven/fs/project-files.js"
+import { scanMavenProjects } from "../src/adapters/driven/maven/project-scan.js"
+import { loadConfig, yamlConfigFile } from "../src/adapters/driven/yaml-config/config.js"
+import { initProject } from "../src/application/setup/init-project.js"
 import { main } from "../src/main.js"
 
 let projectDir: string
 let binDir: string
+/** The user's home, where `init` installs the skill: never the one of whoever runs the tests. */
+let homeDir: string
 
 beforeEach(() => {
   projectDir = mkdtempSync(join(tmpdir(), "interlint-init-"))
   binDir = mkdtempSync(join(tmpdir(), "interlint-bin-"))
+  homeDir = mkdtempSync(join(tmpdir(), "interlint-home-"))
   vi.stubEnv("PATH", binDir)
+  vi.stubEnv("HOME", homeDir)
+  vi.stubEnv("USERPROFILE", homeDir)
 })
 
 afterEach(() => {
   vi.unstubAllEnvs()
   rmSync(projectDir, { recursive: true, force: true })
   rmSync(binDir, { recursive: true, force: true })
+  rmSync(homeDir, { recursive: true, force: true })
 })
 
 function writeFile(path: string, content: string) {
@@ -55,6 +64,157 @@ const PLUGIN_COPY = join(".opencode", "plugins", "interlint", "index.ts")
 
 const readConfig = () => readFileSync(join(projectDir, "interlint.yaml"), "utf8")
 
+/** How `init --agent opencode` ends in a project with checks. */
+const SKILL_AND_NEXT_STEP = [
+  "Skill installed on your computer, for all your projects:",
+  "  ~/.agents/skills/interlint-rules",
+  "",
+  "Next step: some rules of your AGENTS.md, CLAUDE.md or copilot-instructions.md may have no check yet.",
+  "Open OpenCode in this project and paste this prompt:",
+  "",
+  "  Use the interlint-rules skill to find the rules in AGENTS.md, CLAUDE.md or",
+  "  copilot-instructions.md about the source code that no check covers, and turn",
+  "  them into checks.",
+  "",
+]
+
+describe("interlint init without --agent", () => {
+  it.each([[[]], [["--force"]]])("says which agents there are and writes nothing (%j)", async (options) => {
+    archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
+
+    expect(await run("init", ...options)).toEqual({
+      exitCode: 2,
+      stdout: "",
+      stderr: [
+        "interlint: init needs the agent you use. Run one of these:",
+        "",
+        "  interlint init --agent opencode",
+        "  interlint init --agent claude-code",
+        "  interlint init --agent copilot",
+        "  interlint init --agent codex",
+        "",
+      ].join("\n"),
+    })
+    expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
+    expect(readdirSync(homeDir)).toEqual([])
+  })
+})
+
+describe("interlint init in a project without linters", () => {
+  const CODEX_NOTE =
+    "Codex runs these hooks only once you trust them: open Codex in this project and approve Interlint's hooks in /hooks."
+  const PROMPT = [
+    "  Use the interlint-rules skill to turn the rules in AGENTS.md, CLAUDE.md or",
+    "  copilot-instructions.md about the source code into checks, and set up Interlint",
+    "  in this project.",
+    "",
+  ]
+
+  beforeEach(() => writeFile("pom.xml", "<project/>\n"))
+
+  it.each([
+    ["claude-code", "Claude Code", ".claude/settings.json", "~/.claude/skills/interlint-rules"],
+    ["copilot", "GitHub Copilot", ".github/hooks/interlint.json", "~/.agents/skills/interlint-rules"],
+    ["codex", "Codex", ".codex/hooks.json", "~/.agents/skills/interlint-rules"],
+    ["opencode", "OpenCode", ".opencode/plugins/interlint/index.ts", "~/.agents/skills/interlint-rules"],
+  ])("installs the hooks and the skill for %s, and gives the prompt that creates the checks", async (agent, name, file, skill) => {
+    expect(await run("init", "--agent", agent)).toEqual({
+      exitCode: 0,
+      stderr: "",
+      stdout: [
+        "No checks yet: Interlint found no linter it knows in this project.",
+        "The interlint-rules skill can create them from the rules in your AGENTS.md, CLAUDE.md or copilot-instructions.md.",
+        "",
+        "Wrote:",
+        `  ${file}`,
+        "",
+        "Skill installed on your computer, for all your projects:",
+        `  ${skill}`,
+        "",
+        ...(agent === "codex" ? [CODEX_NOTE, ""] : []),
+        `Next step: open ${name} in this project and paste this prompt:`,
+        "",
+        ...PROMPT,
+      ].join("\n"),
+    })
+    expect(existsSync(join(projectDir, file))).toBe(true)
+    expect(existsSync(join(homeDir, skill.slice(2), "SKILL.md"))).toBe(true)
+    expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
+  })
+
+  it("does the same in a workspace whose Maven projects have none", async () => {
+    rmSync(join(projectDir, "pom.xml"))
+    writeFile("orders/pom.xml", "<project/>\n")
+
+    const { exitCode, stdout } = await run("init", "--agent", "codex")
+
+    expect(exitCode).toBe(0)
+    expect(stdout).toContain("No checks yet:")
+    expect(existsSync(join(projectDir, ".codex", "hooks.json"))).toBe(true)
+  })
+
+  it.each([["package.json"], ["web/package.json"], ["packages/apps/web/package.json"]])("does the same in an npm project, with %s", async (manifest) => {
+    rmSync(join(projectDir, "pom.xml"))
+    writeFile(manifest, '{"devDependencies":{"typescript":"^5.9.0"}}')
+
+    const { exitCode, stdout, stderr } = await run("init", "--agent", "claude-code")
+
+    expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+    expect(stdout).toContain("No checks yet:")
+    expect(stdout).toContain(PROMPT.join("\n"))
+    expect(existsSync(join(projectDir, ".claude", "settings.json"))).toBe(true)
+    expect(existsSync(join(homeDir, ".claude", "skills", "interlint-rules", "SKILL.md"))).toBe(true)
+    expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
+  })
+
+  it.each([["dist/package.json"], ["node_modules/a/package.json"], [".cache/package.json"], ["a/b/c/d/package.json"]])(
+    "is no project with only %s",
+    async (manifest) => {
+      rmSync(join(projectDir, "pom.xml"))
+      writeFile(manifest, "{}")
+
+      expect((await run("init", "--agent", "claude-code")).exitCode).toBe(2)
+      expect(existsSync(join(projectDir, ".claude"))).toBe(false)
+    },
+  )
+
+  it("names a package.json it cannot read, since a linter may be there", async () => {
+    rmSync(join(projectDir, "pom.xml"))
+    writeFile("orders/pom.xml", "<project/>\n")
+    writeFile("web/package.json", "{")
+    writeFile("web/eslint.config.js", "")
+
+    const { stdout } = await run("init", "--agent", "codex")
+
+    expect(stdout).toContain("web/package.json is not valid JSON, so Interlint could not look for a linter there.\n")
+  })
+
+  it("leaves the interlint.yaml that the skill wrote as it is, also with --force", async () => {
+    const config = "checks:\n  - name: rules\n    run: node rules.mjs\n    report: exit-code\n    when: task-end\n"
+    writeFile("interlint.yaml", config)
+
+    for (const options of [[], ["--force"]]) {
+      const { exitCode, stdout } = await run("init", "--agent", "opencode", ...options)
+
+      expect(exitCode).toBe(0)
+      expect(readConfig()).toBe(config)
+      expect(stdout).toContain("Kept:\n  interlint.yaml (Interlint found no linter it knows to add to it)\n")
+      expect(stdout).not.toContain("No checks yet")
+      expect(stdout).toContain("that no check covers, and turn\n  them into checks.")
+    }
+  })
+
+  it("fails and asks to run init again when the skill cannot be installed, since nothing would be checked", async () => {
+    writeFileSync(join(homeDir, ".claude"), "a file where the folder should be")
+
+    const { exitCode, stdout } = await run("init", "--agent", "claude-code")
+
+    expect(exitCode).toBe(2)
+    expect(stdout).toMatch(/~\/\.claude\/skills\/interlint-rules could not be written: .+\. Correct it and run init again\./)
+    expect(stdout).not.toContain("Next step")
+  })
+})
+
 describe("interlint init", () => {
   it("writes an architecture check that runs only the classes with @ArchTest", async () => {
     writeFile("mvnw", "")
@@ -63,7 +223,7 @@ describe("interlint init", () => {
     writeFile("src/test/java/com/acme/OrderServiceTest.java", "class OrderServiceTest { @Test void works() {} }\n")
     writeFile("src/main/java/com/acme/Order.java", "// Mentions @ArchTest but is not a test.\nclass Order {}\n")
 
-    const { exitCode, stderr } = await run("init")
+    const { exitCode, stderr } = await run("init", "--agent", "opencode")
 
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
     expect(loadConfig(projectDir)).toEqual({
@@ -95,7 +255,7 @@ describe("interlint init", () => {
       ].join("\n"),
     )
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks[0]?.run).toBe("mvn -q test -Dtest=ArchitectureRulesTest")
   })
@@ -104,7 +264,7 @@ describe("interlint init", () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     writeFile("src/test/java/com/acme/QuoteRulesTest.java", `class QuoteRulesTest { char q = '"'; @ArchTest Object r = "x"; }\n`)
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks[0]?.run).toBe("mvn -q test -Dtest=ArchitectureRulesTest,QuoteRulesTest")
   })
@@ -113,7 +273,7 @@ describe("interlint init", () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     mkdirSync(join(projectDir, "src", "test", "java", "legacy.java"), { recursive: true })
 
-    const { exitCode, stderr } = await run("init")
+    const { exitCode, stderr } = await run("init", "--agent", "opencode")
 
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
     expect(loadConfig(projectDir).checks[0]?.run).toBe("mvn -q test -Dtest=ArchitectureRulesTest")
@@ -123,7 +283,7 @@ describe("interlint init", () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     archTest("src/test/java/com/acme/Evil$(id).java")
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks[0]?.run).toBe("mvn -q test -Dtest=ArchitectureRulesTest")
   })
@@ -131,7 +291,7 @@ describe("interlint init", () => {
   it("accepts class names with non-ASCII letters", async () => {
     archTest("src/test/java/com/acme/ReglasDeArquitecturaÑTest.java")
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks[0]?.run).toBe("mvn -q test -Dtest=ReglasDeArquitecturaÑTest")
   })
@@ -140,7 +300,7 @@ describe("interlint init", () => {
     archTest("src/test/java/com/acme/orders/ArchitectureRulesTest.java")
     archTest("src/test/java/com/acme/billing/ArchitectureRulesTest.java")
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks[0]?.run).toBe("mvn -q test -Dtest=ArchitectureRulesTest")
   })
@@ -150,7 +310,7 @@ describe("interlint init", () => {
       archTest(`src/test/java/com/acme/${name}.java`)
     }
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(readConfig()).toContain(
       "    run: mvn -q test -Dtest=AdaptersRulesTest,ApplicationRulesTest,DomainRulesTest,NamingRulesTest\n",
@@ -158,7 +318,7 @@ describe("interlint init", () => {
   })
 
   it("says so when the --cwd directory does not exist", async () => {
-    const { exitCode, stderr } = await run("init", "--cwd", "missing")
+    const { exitCode, stderr } = await run("init", "--agent", "opencode", "--cwd", "missing")
 
     expect(exitCode).toBe(2)
     expect(stderr).toBe(`interlint: ${join(projectDir, "missing")} does not exist\n`)
@@ -167,11 +327,11 @@ describe("interlint init", () => {
   it("writes the same check with and without mvnd on the PATH", async () => {
     writeFile("mvnw", "")
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
-    await run("init")
+    await run("init", "--agent", "opencode")
     const withoutDaemon = readConfig()
 
     installMavenDaemon()
-    expect((await run("init", "--force")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode", "--force")).exitCode).toBe(0)
 
     expect(readConfig()).toBe(withoutDaemon)
     expect(loadConfig(projectDir).checks[0]).toMatchObject({ run: "./mvnw -q test -Dtest=ArchitectureRulesTest", when: "edit", every: 5, lines: 200 })
@@ -181,7 +341,7 @@ describe("interlint init", () => {
     writeFile("mvnw.cmd", "")
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks[0]?.run).toBe("./mvnw -q test -Dtest=ArchitectureRulesTest")
   })
@@ -189,7 +349,7 @@ describe("interlint init", () => {
   it("uses mvn when the project has no Maven Wrapper", async () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks[0]?.run).toBe("mvn -q test -Dtest=ArchitectureRulesTest")
   })
@@ -199,7 +359,7 @@ describe("interlint init", () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     installMavenDaemon()
 
-    const { stdout } = await run("init")
+    const { stdout } = await run("init", "--agent", "opencode")
 
     expect(stdout).toBe(
       [
@@ -210,7 +370,9 @@ describe("interlint init", () => {
         "",
         "Wrote:",
         "  interlint.yaml",
+        "  .opencode/plugins/interlint/index.ts",
         "",
+        ...SKILL_AND_NEXT_STEP,
       ].join("\n"),
     )
   })
@@ -218,32 +380,18 @@ describe("interlint init", () => {
   it("says the architecture check waits for task end without mvnd", async () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
 
-    const { stdout } = await run("init")
+    const { stdout } = await run("init", "--agent", "opencode")
 
     expect(stdout).toContain(
       "  Maven: mvn (no Maven Wrapper)\n  mvnd: not on the PATH, so the ArchUnit check runs at task end; install mvnd to run it after every 5 edited files or 200 written lines\n",
     )
   })
 
-  it("does not overwrite a different interlint.yaml without --force", async () => {
-    archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
-    writeFile("interlint.yaml", "# The team's own config\n")
-
-    const { exitCode, stdout, stderr } = await run("init")
-
-    expect(exitCode).toBe(2)
-    expect(stdout).toBe("")
-    expect(stderr).toBe(
-      "interlint: interlint.yaml already exists and is different from what init would write; rerun with --force to replace it\n",
-    )
-    expect(readConfig()).toBe("# The team's own config\n")
-  })
-
   it("replaces a different interlint.yaml with --force", async () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     writeFile("interlint.yaml", "# The team's own config\n")
 
-    const { exitCode, stdout } = await run("init", "--force")
+    const { exitCode, stdout } = await run("init", "--agent", "opencode", "--force")
 
     expect(exitCode).toBe(0)
     expect(stdout).toContain("Wrote:\n  interlint.yaml\n")
@@ -253,38 +401,38 @@ describe("interlint init", () => {
   it("leaves the same result when it runs twice", async () => {
     writeFile("mvnw", "")
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
-    await run("init")
+    await run("init", "--agent", "opencode")
     const first = readConfig()
 
-    const { exitCode, stdout, stderr } = await run("init")
+    const { exitCode, stdout, stderr } = await run("init", "--agent", "opencode")
 
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
     expect(readConfig()).toBe(first)
-    expect(stdout).toContain("Unchanged:\n  interlint.yaml\n")
+    expect(stdout).toContain("Unchanged:\n  interlint.yaml\n  .opencode/plugins/interlint/index.ts\n")
     expect(stdout).not.toContain("Wrote:")
   })
 
   it("treats a checked-out copy with Windows line endings as the same file", async () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
-    await run("init")
+    await run("init", "--agent", "opencode")
     writeFile("interlint.yaml", readConfig().replaceAll("\n", "\r\n"))
 
-    const { exitCode, stdout } = await run("init")
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
 
     expect(exitCode).toBe(0)
-    expect(stdout).toContain("Unchanged:\n  interlint.yaml\n")
+    expect(stdout).toContain("Unchanged:\n  interlint.yaml\n  .opencode/plugins/interlint/index.ts\n")
   })
 
   it("says there is nothing to check and writes nothing", async () => {
     writeFile("mvnw", "")
     writeFile("src/test/java/com/acme/OrderServiceTest.java", "class OrderServiceTest {}\n")
 
-    const { exitCode, stdout, stderr } = await run("init")
+    const { exitCode, stdout, stderr } = await run("init", "--agent", "opencode")
 
     expect(exitCode).toBe(2)
     expect(stdout).toBe("")
     expect(stderr).toBe(
-      "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n",
+      "interlint: nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.\n",
     )
     expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
   })
@@ -292,7 +440,7 @@ describe("interlint init", () => {
   it("works on another directory with --cwd", async () => {
     archTest("api/src/test/java/com/acme/ArchitectureRulesTest.java")
 
-    expect((await run("init", "--cwd", "api")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode", "--cwd", "api")).exitCode).toBe(0)
     expect(existsSync(join(projectDir, "api", "interlint.yaml"))).toBe(true)
   })
 
@@ -383,11 +531,6 @@ describe("interlint init --agent opencode", () => {
     expect(existsSync(join(projectDir, ".opencode"))).toBe(false)
   })
 
-  it("installs no plugin without --agent", async () => {
-    await run("init")
-
-    expect(existsSync(join(projectDir, ".opencode"))).toBe(false)
-  })
 })
 
 describe("interlint init --agent claude-code", () => {
@@ -547,6 +690,91 @@ describe("interlint init --agent claude-code", () => {
   })
 })
 
+describe("the interlint-rules skill init installs", () => {
+  const SHIPPED = join(import.meta.dirname, "..", "skills", "interlint-rules")
+  const FILES = [
+    "SKILL.md",
+    "assets/copy-project.mjs",
+    "assets/rule-script.mjs",
+    "references/archunit.md",
+    "references/interlint-config.md",
+    "references/maven-linters.md",
+    "references/modules.md",
+    "references/npm-linters.md",
+    "references/scripts.md",
+  ]
+  const CLAUDE = join(".claude", "skills", "interlint-rules")
+  const SHARED = join(".agents", "skills", "interlint-rules")
+  const INSTALLED = "Skill installed on your computer, for all your projects:\n"
+  const ALREADY = "Skill already on your computer, for all your projects:\n"
+
+  beforeEach(() => archTest("src/test/java/com/acme/ArchitectureRulesTest.java"))
+
+  it.each([
+    ["claude-code", CLAUDE, SHARED],
+    ["codex", SHARED, CLAUDE],
+    ["copilot", SHARED, CLAUDE],
+    ["opencode", SHARED, CLAUDE],
+  ])("goes to the folder of the user's home that %s reads, and not to the project", async (agent, folder, other) => {
+    const { exitCode, stdout, stderr } = await run("init", "--agent", agent)
+
+    expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+    for (const file of FILES) {
+      expect(readFileSync(join(homeDir, folder, file), "utf8")).toBe(readFileSync(join(SHIPPED, file), "utf8"))
+    }
+    expect(existsSync(join(homeDir, other))).toBe(false)
+    expect(stdout).toContain(`${INSTALLED}  ~/${folder.replaceAll("\\", "/")}\n`)
+    const inProject = readdirSync(projectDir, { recursive: true, encoding: "utf8" })
+    expect(inProject.filter((path) => path.includes("interlint-rules"))).toEqual([])
+  })
+
+  it("replaces a copy of another version, leaves the user's other skills alone and then stays as it is", async () => {
+    const write = (path: string, content: string) => {
+      mkdirSync(dirname(join(homeDir, path)), { recursive: true })
+      writeFileSync(join(homeDir, path), content)
+    }
+    write(join(CLAUDE, "SKILL.md"), "older")
+    write(join(".claude", "skills", "release", "SKILL.md"), "the user's own")
+
+    expect((await run("init", "--agent", "claude-code")).stdout).toContain(`${INSTALLED}  ~/.claude/skills/interlint-rules\n`)
+    expect(readFileSync(join(homeDir, CLAUDE, "SKILL.md"), "utf8")).toContain("name: interlint-rules")
+    expect(readFileSync(join(homeDir, ".claude", "skills", "release", "SKILL.md"), "utf8")).toBe("the user's own")
+    expect((await run("init", "--agent", "claude-code")).stdout).toContain(`${ALREADY}  ~/.claude/skills/interlint-rules\n`)
+  })
+
+  it("does not stop init when the user's folder cannot be written", async () => {
+    writeFileSync(join(homeDir, ".claude"), "a file where the folder should be")
+
+    const { exitCode, stdout } = await run("init", "--agent", "claude-code")
+
+    expect(exitCode).toBe(0)
+    expect(stdout).toMatch(/~\/\.claude\/skills\/interlint-rules could not be written: .+\. The checks work without it\./)
+    expect(existsSync(join(projectDir, ".claude", "settings.json"))).toBe(true)
+  })
+
+  it("does not stop init when Interlint's own copy of the skill cannot be read", () => {
+    const skill = () => ({ label: "~/skill", dir: homeDir, files: () => { throw new Error("ENOENT: skills") } })
+    const agentFile = () => [{ path: "agent.json", content: "{}", replace: true }]
+
+    const result = initProject(projectDir, { agent: "codex", force: false }, {
+      scan: scanMavenProjects,
+      scanNpm: () => ({ searched: false, present: false, projects: [], unreadable: [] }),
+      files: diskProjectFiles,
+      config: yamlConfigFile,
+      agents: { opencode: agentFile, "claude-code": agentFile, copilot: agentFile, codex: agentFile },
+      skills: { opencode: skill, "claude-code": skill, copilot: skill, codex: skill },
+      hasExecutable: () => true,
+      setUps: { has: () => false, remove: () => {} },
+    })
+
+    expect(result).toMatchObject({
+      status: "written",
+      written: ["interlint.yaml", "agent.json"],
+      skill: { label: "~/skill", status: "failed", failure: "ENOENT: skills" },
+    })
+  })
+})
+
 describe("interlint init --agent copilot", () => {
   const HOOKS_FILE = join(".github", "hooks", "interlint.json")
   const readHooks = () => readFileSync(join(projectDir, HOOKS_FILE), "utf8")
@@ -653,7 +881,7 @@ describe("interlint init --agent codex", () => {
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
     expect(JSON.parse(readHooks())).toEqual({ hooks: INTERLINT_HOOKS })
     expect(stdout).toContain("Wrote:\n  interlint.yaml\n  .codex/hooks.json\n")
-    expect(stdout.trimEnd().endsWith(TRUST_NOTE)).toBe(true)
+    expect(stdout).toContain(`interlint-rules\n\n${TRUST_NOTE}\n\nNext step: `)
   })
 
   it("keeps the other hooks of .codex/hooks.json and leaves .codex/config.toml as it is", async () => {
@@ -809,7 +1037,7 @@ describe("interlint init with Checkstyle and PMD", () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     pom({ build: plugin("maven-checkstyle-plugin") + plugin("maven-pmd-plugin") })
 
-    const { exitCode, stderr } = await run("init")
+    const { exitCode, stderr } = await run("init", "--agent", "opencode")
 
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
     expect(loadConfig(projectDir).checks).toEqual([
@@ -829,7 +1057,7 @@ describe("interlint init with Checkstyle and PMD", () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     pom({ build: plugin("maven-pmd-plugin") })
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.run)).toEqual([
       "mvn -q test -Dtest=ArchitectureRulesTest -Dpmd.skip",
@@ -844,7 +1072,7 @@ describe("interlint init with Checkstyle and PMD", () => {
       `<project>\n  <build>\n    <pluginManagement>\n      <plugins>\n${plugin("maven-pmd-plugin")}      </plugins>\n    </pluginManagement>\n  </build>\n</project>\n`,
     )
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.name)).toEqual(["architecture", "pmd"])
   })
@@ -856,7 +1084,7 @@ describe("interlint init with Checkstyle and PMD", () => {
       rest: `  <profiles>\n    <profile>\n      <build>\n        <plugins>\n${plugin("maven-checkstyle-plugin")}        </plugins>\n      </build>\n    </profile>\n  </profiles>\n  <reporting>\n    <plugins>\n${plugin("maven-pmd-plugin")}    </plugins>\n  </reporting>\n`,
     })
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.name)).toEqual(["architecture"])
   })
@@ -871,7 +1099,7 @@ describe("interlint init with Checkstyle and PMD", () => {
         `      <plugin>\n${puppycrawl}        <artifactId>maven-pmd-plugin</artifactId>\n      </plugin>\n`,
     })
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.name)).toEqual(["architecture", "checkstyle", "pmd"])
   })
@@ -890,7 +1118,7 @@ describe("interlint init with Checkstyle and PMD", () => {
           withExecutions("maven-pmd-plugin", execution("            <phase>verify</phase>\n")),
       })
 
-      await run("init")
+      await run("init", "--agent", "opencode")
 
       expect(runs()).toEqual(["mvn -q checkstyle:check@style", "mvn -q compile pmd:check@default -Dcheckstyle.skip -Dpmd.analysisCache=true"])
     })
@@ -901,7 +1129,7 @@ describe("interlint init with Checkstyle and PMD", () => {
         `<project>\n  <build>\n    <pluginManagement>\n      <plugins>\n${withExecutions("maven-checkstyle-plugin", execution("            <id>style</id>\n"))}      </plugins>\n    </pluginManagement>\n  </build>\n</project>\n`,
       )
 
-      await run("init")
+      await run("init", "--agent", "opencode")
 
       expect(runs()).toEqual(["mvn -q checkstyle:check@style"])
     })
@@ -914,7 +1142,7 @@ describe("interlint init with Checkstyle and PMD", () => {
         ),
       })
 
-      await run("init")
+      await run("init", "--agent", "opencode")
 
       expect(runs()).toEqual(["mvn -q checkstyle:check"])
     })
@@ -929,13 +1157,13 @@ describe("interlint init with Checkstyle and PMD", () => {
           withExecutions("maven-pmd-plugin", goalOnly("cpd", "cpd-check")),
       })
 
-      await run("init")
+      await run("init", "--agent", "opencode")
 
       expect(loadConfig(projectDir).checks.map((check) => check.name)).toEqual(["architecture"])
 
       pom({ build: withExecutions("maven-pmd-plugin", execution("            <id>inherited</id>\n            <phase>none</phase>\n")) })
 
-      await run("init", "--force")
+      await run("init", "--agent", "opencode", "--force")
 
       expect(loadConfig(projectDir).checks.map((check) => check.name)).toEqual(["architecture"])
     })
@@ -949,7 +1177,7 @@ describe("interlint init with Checkstyle and PMD", () => {
       rest: `  <dependencyManagement>\n    <dependencies>\n${dependency("maven-checkstyle-plugin")}    </dependencies>\n  </dependencyManagement>\n  <dependencies>\n${dependency("maven-pmd-plugin")}  </dependencies>\n`,
     })
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.name)).toEqual(["architecture"])
   })
@@ -959,7 +1187,7 @@ describe("interlint init with Checkstyle and PMD", () => {
     pom({ build: plugin("maven-checkstyle-plugin") + plugin("maven-pmd-plugin") })
     installMavenDaemon()
 
-    const { stdout } = await run("init")
+    const { stdout } = await run("init", "--agent", "opencode")
 
     expect(stdout).toBe(
       [
@@ -972,7 +1200,9 @@ describe("interlint init with Checkstyle and PMD", () => {
         "",
         "Wrote:",
         "  interlint.yaml",
+        "  .opencode/plugins/interlint/index.ts",
         "",
+        ...SKILL_AND_NEXT_STEP,
       ].join("\n"),
     )
   })
@@ -981,7 +1211,7 @@ describe("interlint init with Checkstyle and PMD", () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     pom({ build: plugin("maven-checkstyle-plugin") + plugin("maven-pmd-plugin") })
 
-    const { stdout } = await run("init")
+    const { stdout } = await run("init", "--agent", "opencode")
 
     expect(stdout).toContain(
       "  mvnd: not on the PATH, so the ArchUnit, Checkstyle and PMD checks run at task end; install mvnd to run them after edits\n",
@@ -991,7 +1221,7 @@ describe("interlint init with Checkstyle and PMD", () => {
   it("writes the Checkstyle check alone when there are no ArchUnit tests", async () => {
     pom({ build: plugin("maven-checkstyle-plugin") })
 
-    const { exitCode, stdout } = await run("init")
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
 
     expect(exitCode).toBe(0)
     expect(loadConfig(projectDir).checks).toEqual([
@@ -1007,21 +1237,13 @@ describe("interlint init with Checkstyle and PMD", () => {
         "",
         "Wrote:",
         "  interlint.yaml",
+        "  .opencode/plugins/interlint/index.ts",
         "",
+        ...SKILL_AND_NEXT_STEP,
       ].join("\n"),
     )
   })
 
-  it("still writes nothing when there are neither ArchUnit tests nor plugins", async () => {
-    pom({})
-
-    const { exitCode, stderr } = await run("init")
-
-    expect(exitCode).toBe(2)
-    expect(stderr).toBe(
-      "interlint: nothing to check: no file under src/test/java contains @ArchTest, and the build in pom.xml has no maven-checkstyle-plugin, maven-pmd-plugin, spotbugs-maven-plugin or jacoco-maven-plugin check. Nothing was written.\n",
-    )
-  })
 })
 
 describe("interlint init with JaCoCo", () => {
@@ -1038,7 +1260,7 @@ describe("interlint init with JaCoCo", () => {
   it("adds a coverage check for task end only when the build runs the check goal", async () => {
     pom(jacoco(execution("prepare", "prepare-agent") + execution("check", "check")))
 
-    const { exitCode } = await run("init")
+    const { exitCode } = await run("init", "--agent", "opencode")
 
     expect(exitCode).toBe(0)
     expect(loadConfig(projectDir).checks).toEqual([
@@ -1050,7 +1272,7 @@ describe("interlint init with JaCoCo", () => {
     writeFile("mvnw", "")
     pom(plugin("maven-checkstyle-plugin") + plugin("maven-pmd-plugin") + jacoco(execution(undefined, "check")))
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map(({ name, run }) => [name, run])).toEqual([
       ["checkstyle", "./mvnw -q checkstyle:check"],
@@ -1063,7 +1285,7 @@ describe("interlint init with JaCoCo", () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     pom(jacoco(execution("prepare", "prepare-agent") + execution("report", "report") + execution("check", "check", "none")))
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.name)).toEqual(["architecture"])
   })
@@ -1071,7 +1293,7 @@ describe("interlint init with JaCoCo", () => {
   it("says it detected the check goal, and that the coverage check runs at task end", async () => {
     pom(jacoco(execution("check", "check")))
 
-    const { stdout } = await run("init")
+    const { stdout } = await run("init", "--agent", "opencode")
 
     expect(stdout).toBe(
       [
@@ -1082,7 +1304,9 @@ describe("interlint init with JaCoCo", () => {
         "",
         "Wrote:",
         "  interlint.yaml",
+        "  .opencode/plugins/interlint/index.ts",
         "",
+        ...SKILL_AND_NEXT_STEP,
       ].join("\n"),
     )
   })
@@ -1103,7 +1327,7 @@ describe("interlint init with SpotBugs", () => {
   it("keeps OpenAPI Generator from regenerating an unchanged spec in the spotbugs check of a project without modules", async () => {
     pom(spotbugs(execution("spotbugs")) + plugin("openapi-generator-maven-plugin"))
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.run)).toEqual([
       "mvn -q compile spotbugs:check@spotbugs -Dcheckstyle.skip -Dpmd.skip -Dcodegen.skipIfSpecIsUnchanged=true",
@@ -1116,7 +1340,7 @@ describe("interlint init with SpotBugs", () => {
       `<project>\n  <build>\n    <pluginManagement>\n      <plugins>\n${plugin("openapi-generator-maven-plugin")}      </plugins>\n    </pluginManagement>\n    <plugins>\n${spotbugs(execution("spotbugs"))}    </plugins>\n  </build>\n</project>\n`,
     )
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.run)).toEqual([
       "mvn -q compile spotbugs:check@spotbugs -Dcheckstyle.skip -Dpmd.skip -Dcodegen.skipIfSpecIsUnchanged=true",
@@ -1128,7 +1352,7 @@ describe("interlint init with SpotBugs", () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     pom(plugin("maven-checkstyle-plugin") + plugin("maven-pmd-plugin") + spotbugs(execution("spotbugs")) + jacoco)
 
-    const { exitCode, stderr } = await run("init")
+    const { exitCode, stderr } = await run("init", "--agent", "opencode")
 
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
     expect(loadConfig(projectDir).checks).toEqual([
@@ -1173,7 +1397,7 @@ describe("interlint init with SpotBugs", () => {
       "        </executions>\n      </plugin>\n"
     pom(findSecBugs)
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.run)).toEqual([
       "mvn -q compile spotbugs:check@spotbugs -Dcheckstyle.skip -Dpmd.skip",
@@ -1183,7 +1407,7 @@ describe("interlint init with SpotBugs", () => {
   it("calls an execution without id `default`", async () => {
     pom(spotbugs(execution(undefined)))
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.run)).toEqual([
       "mvn -q compile spotbugs:check@default -Dcheckstyle.skip -Dpmd.skip",
@@ -1194,7 +1418,7 @@ describe("interlint init with SpotBugs", () => {
     archTest("src/test/java/com/acme/ArchitectureRulesTest.java")
     pom(plugin("maven-pmd-plugin") + spotbugs(execution("analyze", "spotbugs") + execution("inherited", "check", "none")))
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.run)).toEqual([
       "mvn -q test -Dtest=ArchitectureRulesTest -Dpmd.skip",
@@ -1207,7 +1431,7 @@ describe("interlint init with SpotBugs", () => {
     pom(plugin("maven-checkstyle-plugin") + spotbugs(execution("spotbugs")))
     installMavenDaemon()
 
-    const { stdout } = await run("init")
+    const { stdout } = await run("init", "--agent", "opencode")
 
     expect(stdout).toBe(
       [
@@ -1220,21 +1444,13 @@ describe("interlint init with SpotBugs", () => {
         "",
         "Wrote:",
         "  interlint.yaml",
+        "  .opencode/plugins/interlint/index.ts",
         "",
+        ...SKILL_AND_NEXT_STEP,
       ].join("\n"),
     )
   })
 
-  it("says what it looks for when it finds nothing to check", async () => {
-    pom(spotbugs(execution("analyze", "spotbugs")))
-
-    const { exitCode, stderr } = await run("init")
-
-    expect(exitCode).toBe(2)
-    expect(stderr).toBe(
-      "interlint: nothing to check: no file under src/test/java contains @ArchTest, and the build in pom.xml has no maven-checkstyle-plugin, maven-pmd-plugin, spotbugs-maven-plugin or jacoco-maven-plugin check. Nothing was written.\n",
-    )
-  })
 })
 
 describe("interlint init in a multi-module project", () => {
@@ -1262,14 +1478,16 @@ describe("interlint init in a multi-module project", () => {
   it("runs the coverage rules the parent manages when a module turns JaCoCo on, and none when no module does", async () => {
     reactor("", { managed: [managed("jacoco-maven-plugin", "check")], modules: { domain: ["jacoco-maven-plugin"], launcher: [] } })
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
     expect(loadConfig(projectDir).checks).toEqual([
       { name: "coverage", run: "./mvnw test jacoco:check@check -fae -Djacoco.append=false", report: "jacoco", when: "task-end" },
     ])
 
     reactor("", { managed: [managed("jacoco-maven-plugin", "check")], modules: { domain: [], launcher: [] } })
 
-    expect((await run("init", "--force")).exitCode).toBe(2)
+    rmSync(join(projectDir, "interlint.yaml"))
+    expect((await run("init", "--agent", "opencode")).stdout).toContain("No checks yet:")
+    expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
   })
 
   it("keeps OpenAPI Generator from regenerating an unchanged spec in the checks that compile, when a module runs it", async () => {
@@ -1279,7 +1497,7 @@ describe("interlint init in a multi-module project", () => {
     })
     archTest("launcher/src/test/java/com/acme/ArchitectureRulesTest.java")
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
     expect(loadConfig(projectDir).checks.map((check) => check.run)).toEqual([
       "./mvnw -q test -pl launcher -am -Dtest=ArchitectureRulesTest -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip -Dpmd.skip -Dcodegen.skipIfSpecIsUnchanged=true",
@@ -1292,7 +1510,7 @@ describe("interlint init in a multi-module project", () => {
   it("leaves OpenAPI Generator alone when the parent only manages it and no module runs it", async () => {
     reactor("", { managed: [managed("maven-pmd-plugin", "pmd"), managed("openapi-generator-maven-plugin", "gen")], modules: { domain: ["maven-pmd-plugin"] } })
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
     expect(loadConfig(projectDir).checks.map((check) => check.run)).toEqual([
       "./mvnw -q -fn compile pmd:check@pmd -Dcheckstyle.skip -Dpmd.analysisCache=true",
@@ -1303,7 +1521,7 @@ describe("interlint init in a multi-module project", () => {
     reactor("", { managed: MANAGED_BOTH, modules: { domain: BOTH, "adapters/rest": BOTH, launcher: BOTH } })
     archTest("launcher/src/test/java/com/acme/ArchitectureRulesTest.java")
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
     expect(loadConfig(projectDir).checks).toEqual([
       {
@@ -1323,7 +1541,7 @@ describe("interlint init in a multi-module project", () => {
     archTest("launcher/src/test/java/com/acme/LauncherRulesTest.java")
     archTest("adapters/rest/src/test/java/com/acme/RestRulesTest.java")
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks[0]?.run).toBe(
       "./mvnw -q test -pl adapters/rest,launcher -am -Dtest=LauncherRulesTest,RestRulesTest -Dsurefire.failIfNoSpecifiedTests=false",
@@ -1333,7 +1551,7 @@ describe("interlint init in a multi-module project", () => {
   it("leaves out a plugin that only pluginManagement declares and no module turns on", async () => {
     reactor("", { managed: MANAGED_BOTH, modules: { domain: ["maven-checkstyle-plugin"], launcher: [] } })
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.name)).toEqual(["checkstyle"])
   })
@@ -1341,14 +1559,16 @@ describe("interlint init in a multi-module project", () => {
   it("runs the SpotBugs execution the parent manages when a module turns SpotBugs on, and none when no module does", async () => {
     reactor("", { managed: [managed("spotbugs-maven-plugin", "spotbugs")], modules: { domain: ["spotbugs-maven-plugin"], launcher: [] } })
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
     expect(loadConfig(projectDir).checks.map(({ name, run }) => [name, run])).toEqual([
       ["spotbugs", "./mvnw -q -fn compile spotbugs:check@spotbugs -Dcheckstyle.skip -Dpmd.skip"],
     ])
 
     reactor("", { managed: [managed("spotbugs-maven-plugin", "spotbugs")], modules: { domain: [], launcher: [] } })
 
-    expect((await run("init", "--force")).exitCode).toBe(2)
+    rmSync(join(projectDir, "interlint.yaml"))
+    expect((await run("init", "--agent", "opencode")).stdout).toContain("No checks yet:")
+    expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
   })
 
   it("leaves out a plugin a module turns on when the parent's executions of it only write a report", async () => {
@@ -1356,7 +1576,7 @@ describe("interlint init in a multi-module project", () => {
       "        <plugin>\n          <artifactId>maven-checkstyle-plugin</artifactId>\n          <executions>\n            <execution>\n              <id>report</id>\n              <goals>\n                <goal>checkstyle</goal>\n              </goals>\n            </execution>\n          </executions>\n        </plugin>\n"
     reactor("", { managed: [reportOnly, managed("maven-pmd-plugin", "pmd")], modules: { domain: BOTH } })
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.name)).toEqual(["pmd"])
   })
@@ -1364,7 +1584,7 @@ describe("interlint init in a multi-module project", () => {
   it("counts a plugin a module turns on without the parent managing it", async () => {
     reactor("", { managed: [], modules: { domain: ["maven-pmd-plugin"] } })
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map((check) => check.run)).toEqual(["./mvnw -q -fn compile pmd:check -Dcheckstyle.skip -Dpmd.analysisCache=true"])
   })
@@ -1380,7 +1600,7 @@ describe("interlint init in a multi-module project", () => {
     })
 
     it("writes the checks of every Maven project, run in its directory and named after it", async () => {
-      expect((await run("init")).exitCode).toBe(0)
+      expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
       expect(loadConfig(projectDir).checks).toEqual([
         { name: "apps/billing/checkstyle", dir: "apps/billing", run: "mvn -q -fn checkstyle:check@style", report: "maven", when: "edit" },
@@ -1403,7 +1623,7 @@ describe("interlint init in a multi-module project", () => {
       writeFile("legacy/pom.xml", "<project/>")
       installMavenDaemon()
 
-      const { stdout } = await run("init")
+      const { stdout } = await run("init", "--agent", "opencode")
 
       expect(stdout).toBe(
         [
@@ -1423,34 +1643,26 @@ describe("interlint init in a multi-module project", () => {
           "",
           "Wrote:",
           "  interlint.yaml",
+          "  .opencode/plugins/interlint/index.ts",
           "",
+          ...SKILL_AND_NEXT_STEP,
         ].join("\n"),
       )
     })
   })
 
-  it("treats the root as the project, as before, when the workspace holds no Maven project", async () => {
-    writeFile("web/package.json", "{}")
+  it("treats the root as the project, as before, when the workspace holds no project", async () => {
+    writeFile("docs/README.md", "")
 
-    expect(await run("init")).toEqual({
+    expect(await run("init", "--agent", "opencode")).toEqual({
       exitCode: 2,
       stdout: "",
       stderr:
-        "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n",
+        "interlint: nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.\n",
     })
     expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
   })
 
-  it("says so and writes nothing when no Maven project of the workspace has anything to check", async () => {
-    writeFile("orders/pom.xml", "<project/>")
-
-    expect(await run("init")).toEqual({
-      exitCode: 2,
-      stdout: "",
-      stderr:
-        "interlint: nothing to check: no Maven project has a file under src/test/java with @ArchTest, or maven-checkstyle-plugin, maven-pmd-plugin, a spotbugs-maven-plugin check or a jacoco-maven-plugin check in its build (found: orders). No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n",
-    })
-  })
 })
 
 describe("interlint init with ESLint", () => {
@@ -1468,7 +1680,7 @@ describe("interlint init with ESLint", () => {
   it("writes an eslint check that runs the project's ESLint after each edit", async () => {
     eslintProject("")
 
-    const { exitCode, stdout } = await run("init")
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
 
     expect(exitCode).toBe(0)
     expect(loadConfig(projectDir).checks).toEqual([{ name: "eslint", run: ESLINT_RUN, report: "eslint", when: "edit" }])
@@ -1479,7 +1691,9 @@ describe("interlint init with ESLint", () => {
         "",
         "Wrote:",
         "  interlint.yaml",
+        "  .opencode/plugins/interlint/index.ts",
         "",
+        ...SKILL_AND_NEXT_STEP,
       ].join("\n"),
     )
   })
@@ -1489,7 +1703,7 @@ describe("interlint init with ESLint", () => {
     async (config) => {
       eslintProject("", config)
 
-      expect((await run("init")).stdout).toContain(`  ESLint: eslint in package.json and ${config}, so`)
+      expect((await run("init", "--agent", "opencode")).stdout).toContain(`  ESLint: eslint in package.json and ${config}, so`)
     },
   )
 
@@ -1497,23 +1711,27 @@ describe("interlint init with ESLint", () => {
     writeFile("package.json", JSON.stringify({ dependencies: { eslint: "^10.0.0" } }))
     writeFile("eslint.config.js", "export default []\n")
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
   })
 
   it.each([
     ["package.json does not list eslint", () => (writeFile("package.json", '{"devDependencies":{"typescript":"^5.6.0"}}'), writeFile("eslint.config.js", ""))],
-    ["there is no package.json", () => writeFile("eslint.config.js", "")],
     ["the configuration is the older .eslintrc", () => (writeFile("package.json", '{"devDependencies":{"eslint":"^8.57.0"}}'), writeFile(".eslintrc.json", "{}"))],
-  ])("writes nothing when %s", async (_case, arrange) => {
+  ])("writes no check when %s", async (_case, arrange) => {
     arrange()
 
-    expect(await run("init")).toEqual({
-      exitCode: 2,
-      stdout: "",
-      stderr:
-        "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n",
-    })
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
+
+    expect(exitCode).toBe(0)
+    expect(stdout).toContain("No checks yet:")
     expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
+  })
+
+  it("writes nothing when there is no package.json", async () => {
+    writeFile("eslint.config.js", "")
+
+    expect(await run("init", "--agent", "opencode")).toEqual({ exitCode: 2, stdout: "", stderr: "interlint: nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.\n" })
+    expect(existsSync(join(projectDir, PLUGIN_COPY))).toBe(false)
   })
 
   it("installs the agent's files for a project with only an eslint check", async () => {
@@ -1533,7 +1751,7 @@ describe("interlint init with ESLint", () => {
     })
 
     it("writes the checks of both, each in its directory", async () => {
-      expect((await run("init")).exitCode).toBe(0)
+      expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
       expect(loadConfig(projectDir).checks).toEqual([
         { name: "api/checkstyle", dir: "api", run: "mvn -q checkstyle:check", report: "maven", when: "edit" },
@@ -1544,7 +1762,7 @@ describe("interlint init with ESLint", () => {
     it("lists each project with what it detected", async () => {
       installMavenDaemon()
 
-      expect((await run("init")).stdout).toBe(
+      expect((await run("init", "--agent", "opencode")).stdout).toBe(
         [
           "Detected 2 projects:",
           "  api",
@@ -1557,13 +1775,15 @@ describe("interlint init with ESLint", () => {
           "",
           "Wrote:",
           "  interlint.yaml",
+          "  .opencode/plugins/interlint/index.ts",
           "",
+          ...SKILL_AND_NEXT_STEP,
         ].join("\n"),
       )
     })
 
     it("runs only the eslint check for an edit in the npm project", async () => {
-      await run("init")
+      await run("init", "--agent", "opencode")
       writeFile("web/src/app.ts", "export const a = 1\n")
 
       // PATH holds no npx here, so the command fails whatever is installed, and the output names it.
@@ -1580,7 +1800,7 @@ describe("interlint init with ESLint", () => {
     eslintProject("apps/web")
     eslintProject("apps/admin")
 
-    const { stdout } = await run("init")
+    const { stdout } = await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map(({ name, dir }) => [name, dir])).toEqual([
       ["apps/admin/eslint", "apps/admin"],
@@ -1595,19 +1815,10 @@ describe("interlint init with ESLint", () => {
     eslintProject("")
     eslintProject("frontend")
 
-    const { stdout } = await run("init")
+    const { stdout } = await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks).toEqual([{ name: "checkstyle", run: "mvn -q checkstyle:check", report: "maven", when: "edit" }])
     expect(stdout).not.toContain("ESLint")
-  })
-
-  it("does not say it looked for an npm project in a Maven project with nothing to check", async () => {
-    writeFile("pom.xml", "<project/>")
-    eslintProject("")
-
-    expect((await run("init")).stderr).toBe(
-      "interlint: nothing to check: no file under src/test/java contains @ArchTest, and the build in pom.xml has no maven-checkstyle-plugin, maven-pmd-plugin, spotbugs-maven-plugin or jacoco-maven-plugin check. Nothing was written.\n",
-    )
   })
 
   it("never looks for an npm project in dist, build or coverage", async () => {
@@ -1615,16 +1826,16 @@ describe("interlint init with ESLint", () => {
     eslintProject("packages/ui/build")
     eslintProject("coverage")
 
-    expect(await run("init")).toEqual({
+    expect(await run("init", "--agent", "opencode")).toEqual({
       exitCode: 2,
       stdout: "",
       stderr:
-        "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n",
+        "interlint: nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.\n",
     })
 
     eslintProject("packages/web")
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
     expect(loadConfig(projectDir).checks.map(({ name }) => name)).toEqual(["packages/web/eslint"])
   })
 
@@ -1632,11 +1843,11 @@ describe("interlint init with ESLint", () => {
     eslintProject("a/b/c/d")
     eslintProject(".tools/web")
 
-    expect((await run("init")).exitCode).toBe(2)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(2)
 
     eslintProject("a/b/c")
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
     expect(loadConfig(projectDir).checks.map(({ name }) => name)).toEqual(["a/b/c/eslint"])
   })
 
@@ -1645,7 +1856,7 @@ describe("interlint init with ESLint", () => {
     eslintProject("alpha")
     writeFile("beta/pom.xml", CHECKSTYLE_POM)
 
-    await run("init")
+    await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map(({ dir }) => dir)).toEqual(["Zeta", "alpha", "beta"])
   })
@@ -1654,7 +1865,7 @@ describe("interlint init with ESLint", () => {
     writeFile("api/pom.xml", CHECKSTYLE_POM)
     eslintProject("api/frontend")
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
     expect(loadConfig(projectDir).checks.map(({ name }) => name)).toEqual(["api/checkstyle"])
   })
 
@@ -1664,7 +1875,7 @@ describe("interlint init with ESLint", () => {
 
     installMavenDaemon()
 
-    const { stdout } = await run("init")
+    const { stdout } = await run("init", "--agent", "opencode")
 
     expect(loadConfig(projectDir).checks.map(({ name, dir }) => [name, dir])).toEqual([
       ["eslint", undefined],
@@ -1683,7 +1894,9 @@ describe("interlint init with ESLint", () => {
         "",
         "Wrote:",
         "  interlint.yaml",
+        "  .opencode/plugins/interlint/index.ts",
         "",
+        ...SKILL_AND_NEXT_STEP,
       ].join("\n"),
     )
   })
@@ -1695,12 +1908,10 @@ describe("interlint init with ESLint", () => {
     writeFile("apps/web/eslint.config.mjs", "")
     writeFile("docs/package.json", "{")
 
-    expect(await run("init")).toEqual({
-      exitCode: 2,
-      stdout: "",
-      stderr:
-        "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either: package.json and apps/web/package.json are not valid JSON. Nothing was written.\n",
-    })
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
+
+    expect(exitCode).toBe(0)
+    expect(stdout).toContain("package.json and apps/web/package.json are not valid JSON, so Interlint could not look for a linter there.\n")
   })
 
   it("still writes the checks of the other projects next to a package.json it cannot read", async () => {
@@ -1708,7 +1919,7 @@ describe("interlint init with ESLint", () => {
     writeFile("admin/package.json", "{")
     writeFile("admin/eslint.config.js", "")
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
     expect(loadConfig(projectDir).checks.map(({ name }) => name)).toEqual(["web/eslint"])
   })
 })
@@ -1717,7 +1928,7 @@ describe("interlint init with dependency-cruiser", () => {
   const DEPCRUISE_RUN = "npx --no -- depcruise . -T json --output-to node_modules/.cache/interlint/depcruise.json"
   const ESLINT_RUN = "npx --no -- eslint -f json -o node_modules/.cache/interlint/eslint.json ."
   const NOTHING_TO_CHECK =
-    "interlint: nothing to check: no pom.xml was found here or up to three levels below. No npm project with ESLint or dependency-cruiser (eslint in package.json and an eslint.config file, or dependency-cruiser in package.json and a .dependency-cruiser file) was found either. Nothing was written.\n"
+    "interlint: nothing to check: no pom.xml or package.json was found here or up to three levels below. Nothing was written.\n"
 
   /** An npm project that lists dependency-cruiser and has its configuration, in `dir` (`""` is the root). */
   function depcruiseProject(dir: string, config = ".dependency-cruiser.cjs", devDependencies: Record<string, string> = {}) {
@@ -1732,7 +1943,7 @@ describe("interlint init with dependency-cruiser", () => {
   it("writes a depcruise check that runs the project's dependency-cruiser after each edit", async () => {
     depcruiseProject("")
 
-    const { exitCode, stdout } = await run("init")
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
 
     expect(exitCode).toBe(0)
     expect(loadConfig(projectDir).checks).toEqual([{ name: "depcruise", run: DEPCRUISE_RUN, report: "depcruise", when: "edit" }])
@@ -1743,7 +1954,9 @@ describe("interlint init with dependency-cruiser", () => {
         "",
         "Wrote:",
         "  interlint.yaml",
+        "  .opencode/plugins/interlint/index.ts",
         "",
+        ...SKILL_AND_NEXT_STEP,
       ].join("\n"),
     )
   })
@@ -1758,14 +1971,14 @@ describe("interlint init with dependency-cruiser", () => {
   ])("finds the configuration in %s", async (config) => {
     depcruiseProject("", config)
 
-    expect((await run("init")).stdout).toContain(`  dependency-cruiser: dependency-cruiser in package.json and ${config}, so`)
+    expect((await run("init", "--agent", "opencode")).stdout).toContain(`  dependency-cruiser: dependency-cruiser in package.json and ${config}, so`)
   })
 
   it("writes the eslint and depcruise checks of a project with both", async () => {
     depcruiseProject("web", ".dependency-cruiser.cjs", { eslint: "^10.0.0" })
     writeFile("web/eslint.config.js", "export default []\n")
 
-    const { exitCode, stdout } = await run("init")
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
 
     expect(exitCode).toBe(0)
     expect(loadConfig(projectDir).checks).toEqual([
@@ -1787,12 +2000,21 @@ describe("interlint init with dependency-cruiser", () => {
       () => (writeFile("package.json", '{"devDependencies":{"typescript":"^5.9.0"}}'), writeFile(".dependency-cruiser.cjs", "")),
     ],
     ["there is no configuration", () => writeFile("package.json", '{"devDependencies":{"dependency-cruiser":"^18.7.0"}}')],
-    ["there is no package.json", () => writeFile(".dependency-cruiser.cjs", "")],
-  ])("writes nothing when %s", async (_case, arrange) => {
+  ])("writes no check when %s", async (_case, arrange) => {
     arrange()
 
-    expect(await run("init")).toEqual({ exitCode: 2, stdout: "", stderr: NOTHING_TO_CHECK })
+    const { exitCode, stdout } = await run("init", "--agent", "opencode")
+
+    expect(exitCode).toBe(0)
+    expect(stdout).toContain("No checks yet:")
     expect(existsSync(join(projectDir, "interlint.yaml"))).toBe(false)
+  })
+
+  it("writes nothing when there is no package.json", async () => {
+    writeFile(".dependency-cruiser.cjs", "")
+
+    expect(await run("init", "--agent", "opencode")).toEqual({ exitCode: 2, stdout: "", stderr: NOTHING_TO_CHECK })
+    expect(existsSync(join(projectDir, PLUGIN_COPY))).toBe(false)
   })
 
   it("still writes the eslint checks of the packages below a root with dependency-cruiser alone", async () => {
@@ -1802,7 +2024,7 @@ describe("interlint init with dependency-cruiser", () => {
     depcruiseProject("packages/admin", ".dependency-cruiser.cjs", { eslint: "^10.0.0" })
     writeFile("packages/admin/eslint.config.js", "export default []\n")
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
     // The root's dependency-cruiser analyzes the packages too, so a package gets no depcruise check of its own.
     expect(loadConfig(projectDir).checks).toEqual([
       { name: "depcruise", run: DEPCRUISE_RUN, report: "depcruise", when: "edit" },
@@ -1815,7 +2037,7 @@ describe("interlint init with dependency-cruiser", () => {
     writeFile("package.json", "{")
     writeFile(".dependency-cruiser.cjs", "")
 
-    expect((await run("init")).stderr).toContain("was found either: package.json is not valid JSON. Nothing was written.")
+    expect((await run("init", "--agent", "opencode")).stdout).toContain("package.json is not valid JSON, so Interlint could not look for a linter there.\n")
   })
 })
 
@@ -1840,7 +2062,7 @@ describe("interlint init proposes the protected files", () => {
       )}    </plugins>\n  </build>\n</project>\n`,
     )
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
     expect(loadConfig(projectDir).protected).toEqual([
       "src/test/java/**/ArchitectureRulesTest.java",
@@ -1872,7 +2094,7 @@ describe("interlint init proposes the protected files", () => {
       )}    </plugins>\n  </build>\n</project>\n`,
     )
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
     expect(loadConfig(projectDir).protected).toEqual([
       "config/pmd.xml",
@@ -1892,7 +2114,7 @@ describe("interlint init proposes the protected files", () => {
       )}    </plugins>\n  </build>\n</project>\n`,
     )
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
     expect(loadConfig(projectDir).protected).toEqual(["config/suppressions.xml"])
   })
@@ -1903,7 +2125,7 @@ describe("interlint init proposes the protected files", () => {
       `<project>\n  <build>\n    <plugins>\n${plugin("maven-checkstyle-plugin", "          <configLocation>google_checks.xml</configLocation>\n")}    </plugins>\n  </build>\n</project>\n`,
     )
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
     expect(loadConfig(projectDir).protected).toBeUndefined()
   })
@@ -1916,7 +2138,7 @@ describe("interlint init proposes the protected files", () => {
     writeFile("web/eslint.config.js", "export default []\n")
     writeFile("web/.dependency-cruiser.cjs", "module.exports = {}\n")
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
     expect(loadConfig(projectDir).protected).toEqual(["web/eslint.config.js", "web/.dependency-cruiser.cjs"])
   })
@@ -1927,7 +2149,7 @@ describe("interlint init proposes the protected files", () => {
     writeFile("api/pom.xml", "<project/>\n")
     archTest("core/src/test/java/com/acme/CoreRulesTest.java")
 
-    expect((await run("init")).exitCode).toBe(0)
+    expect((await run("init", "--agent", "opencode")).exitCode).toBe(0)
 
     expect(loadConfig(projectDir).protected).toEqual(["core/src/test/java/**/CoreRulesTest.java"])
   })

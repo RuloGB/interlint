@@ -3,6 +3,7 @@ import { parseArgs } from "node:util"
 import { type CheckProjectDeps, checkProject, startSession } from "../../../application/checking/check-project.js"
 import { protectedAmong } from "../../../application/checking/protected-files.js"
 import {
+  enterProject,
   type FeedbackDeps,
   pauseSession,
   resumeSession,
@@ -14,16 +15,25 @@ import type { AgentRef } from "../../../application/feedback/ports.js"
 import { protectedEditQuestion } from "../../../domain/protected-files.js"
 import type { AgentContext } from "../../../domain/metric.js"
 import { EXIT, type Io, UsageError } from "./cli-io.js"
-import { projectFiles } from "./project-paths.js"
+import { agentProjectDir, projectFiles } from "./project-paths.js"
 
 export async function check(args: string[], io: Io, deps: CheckProjectDeps, feedback: FeedbackDeps): Promise<number> {
   const { values } = parseCheckArgs(args)
   const when = values.when ?? "task-end"
   const files = values.file ?? []
-  const projectDir = resolve(io.cwd, values.cwd ?? ".")
-  if (when === "session-start" || when === "pre-edit") return await forPlugin(when, values, io, projectDir, deps)
-  if (when === "pause" || when === "resume" || when === "turn-start") return await pauseForPlugin(when, values, io, projectDir, feedback)
-  if (when === "subagent-start") return await subagentForPlugin(values, io, projectDir, feedback)
+  const agent = values["agent-context"] === true && io.stdin ? agentContextOf(await io.stdin()) : undefined
+  const givenDir = resolve(io.cwd, values.cwd ?? ".")
+  // Run by hand, it checks the folder it is given. The OpenCode plugin gives the one its session runs in, and only the
+  // plugin gives a context or runs `pre-edit`, which has none.
+  const projectDir = agent !== undefined || when === "pre-edit" ? agentProjectDir(givenDir, deps) : givenDir
+  const rootSession = values["root-session"]
+  // Asked only on the plugin's calls: a check run by hand keeps nothing about the project.
+  const enter = () => enterProject(projectDir, deps)
+  if (when === "session-start" || when === "pre-edit") {
+    return enter() ? forPlugin(when, agent, values.file ?? [], io, projectDir, deps) : EXIT.passed
+  }
+  if (when === "pause" || when === "resume" || when === "turn-start") return await pauseForPlugin(when, agent, projectDir, feedback)
+  if (when === "subagent-start") return subagentForPlugin(values, agent, projectDir, feedback, enter)
   if (when !== "edit" && when !== "task-end") throw new UsageError(`--when must be edit or task-end (got "${when}")`)
   if (when === "edit" && files.length === 0) throw new UsageError("--when edit needs at least one --file <path>")
   if (when === "edit" && values.changed === true) throw new UsageError("--changed is only valid with --when task-end")
@@ -31,9 +41,9 @@ export async function check(args: string[], io: Io, deps: CheckProjectDeps, feed
   if (when === "edit" && sinceStart) throw new UsageError("--since-start is only valid with --when task-end")
   const lines = parseLines(values.lines, files.length, when)
   const asked = values.asked === true
-  const rootSession = values["root-session"]
+  // Only the OpenCode plugin gives the context: run by hand, a missing interlint.yaml is an error.
+  if (agent !== undefined && !enter()) return EXIT.passed
 
-  const agent = values["agent-context"] === true && io.stdin ? agentContextOf(await io.stdin()) : undefined
   // Files given but all outside the project hold no project, so nothing runs for them.
   let taskEndFiles = files.length > 0 ? projectFiles(io.cwd, projectDir, files) : undefined
   if (sinceStart) {
@@ -79,19 +89,19 @@ export async function check(args: string[], io: Io, deps: CheckProjectDeps, feed
  * writes nothing. `pre-edit` writes the question for the user when `--file` names protected files, so the plugin asks
  * it before its edit tool changes them, and nothing otherwise. Both exit 0.
  */
-async function forPlugin(
+function forPlugin(
   when: "session-start" | "pre-edit",
-  values: ReturnType<typeof parseCheckArgs>["values"],
+  agent: AgentContext | undefined,
+  given: string[],
   io: Io,
   projectDir: string,
   deps: CheckProjectDeps,
-): Promise<number> {
+): number {
   if (when === "session-start") {
-    const agent = values["agent-context"] === true && io.stdin ? agentContextOf(await io.stdin()) : undefined
     startSession(projectDir, agent, deps)
     return EXIT.passed
   }
-  const files = projectFiles(io.cwd, projectDir, values.file ?? [])
+  const files = projectFiles(io.cwd, projectDir, given)
   if (deps.protection === undefined || files.length === 0) return EXIT.passed
   const guarded = protectedAmong(deps.loadConfig(projectDir), files)
   if (guarded.length > 0) io.stdout(`${protectedEditQuestion(guarded)}\n`)
@@ -107,12 +117,10 @@ async function forPlugin(
  */
 async function pauseForPlugin(
   when: "pause" | "resume" | "turn-start",
-  values: ReturnType<typeof parseCheckArgs>["values"],
-  io: Io,
+  agent: AgentContext | undefined,
   projectDir: string,
   deps: FeedbackDeps,
 ): Promise<number> {
-  const agent = values["agent-context"] === true && io.stdin ? agentContextOf(await io.stdin()) : undefined
   const session = agent?.session
   if (session === undefined) throw new UsageError(`--when ${when} needs the session in --agent-context`)
   if (when === "pause") await pauseSession(projectDir, session, deps, agent)
@@ -127,17 +135,18 @@ async function pauseForPlugin(
  * CLI keeps each project's fingerprint, so `--when task-end --since-start` also checks the projects the subagent
  * changed through a shell. Writes nothing and exits 0.
  */
-async function subagentForPlugin(
+function subagentForPlugin(
   values: ReturnType<typeof parseCheckArgs>["values"],
-  io: Io,
+  agent: AgentContext | undefined,
   projectDir: string,
   deps: FeedbackDeps,
-): Promise<number> {
+  enter: () => boolean,
+): number {
   for (const option of ["file", "lines", "changed", "since-start", "asked"] as const) {
     if (values[option] !== undefined) throw new UsageError(`--when subagent-start does not take --${option}`)
   }
-  const agent = values["agent-context"] === true && io.stdin ? agentContextOf(await io.stdin()) : undefined
-  subagentStart(projectDir, subagentOf(agent, values["root-session"], "--when subagent-start"), deps)
+  const subagent = subagentOf(agent, values["root-session"], "--when subagent-start")
+  if (enter()) subagentStart(projectDir, subagent, deps)
   return EXIT.passed
 }
 

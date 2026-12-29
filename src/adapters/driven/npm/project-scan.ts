@@ -26,10 +26,12 @@ type Found = { facts: NpmFacts } | { unreadable: true } | undefined
  * dependency-cruiser above already analyzes them.
  */
 export const scanNpmProjects: NpmProjectScanner = (rootDir) => {
-  if (existsSync(join(rootDir, MAVEN_BUILD_FILE))) return { searched: false, projects: [], unreadable: [] }
+  if (existsSync(join(rootDir, MAVEN_BUILD_FILE))) return { searched: false, present: false, projects: [], unreadable: [] }
+  let present = false
   const projects: NpmProject[] = []
   const unreadable: string[] = []
   const visit = (dir: string, depth: number, belowDepcruise: boolean): void => {
+    present ||= existsSync(join(dir, MANIFEST))
     const found = inspect(dir)
     const path = relative(rootDir, dir).split(sep).join("/")
     const facts = found !== undefined && "facts" in found ? (belowDepcruise ? eslintOnly(found.facts) : found.facts) : undefined
@@ -46,7 +48,7 @@ export const scanNpmProjects: NpmProjectScanner = (rootDir) => {
     }
   }
   visit(rootDir, 0, false)
-  return { searched: true, projects, unreadable }
+  return { searched: true, present, projects, unreadable }
 }
 
 /** The directories below `dir` that can hold a project, sorted by name. */

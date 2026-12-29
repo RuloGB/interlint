@@ -1,11 +1,18 @@
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { type AgentBuildDeps, runAgentBuild } from "../../../application/checking/agent-build.js"
+import type { CheckProjectDeps } from "../../../application/checking/check-project.js"
 import type { ShellCommand } from "../../../application/checking/ports.js"
 import { EXIT, type Io, UsageError } from "./cli-io.js"
+import { agentProjectDir } from "./project-paths.js"
 
 /** What `interlint lock` writes once it holds the lock, so its caller knows its build may start. */
 export const LOCKED = "locked"
+
+export interface LockDeps extends AgentBuildDeps {
+  /** To find the project of the folder the agent runs in, so its build and the checks take the same lock. */
+  checking: CheckProjectDeps
+}
 
 const SHELLS: readonly ShellCommand["shell"][] = ["powershell", "bash"]
 
@@ -20,9 +27,10 @@ const SHELLS: readonly ShellCommand["shell"][] = ["powershell", "bash"]
  * its `--shell` while it holds the lock, and exits with the command's exit code. The command is the lock's holder, so
  * the lock lasts exactly as long as it runs, also in the background.
  */
-export async function lock(args: string[], io: Io, deps: AgentBuildDeps): Promise<number> {
+export async function lock(args: string[], io: Io, deps: LockDeps): Promise<number> {
   const { values } = parseLockArgs(args)
-  const projectDir = resolve(io.cwd, values.cwd ?? ".")
+  // Only the lock is the project's: the command still runs in the folder the agent started it in.
+  const projectDir = agentProjectDir(resolve(io.cwd, values.cwd ?? "."), deps.checking)
   if (values.command !== undefined) return runCommand(projectDir, values, io, deps)
   if (values.shell !== undefined || values["shell-path"] !== undefined) throw new UsageError("--shell and --shell-path go with --command")
   const stdin = io.stdin
