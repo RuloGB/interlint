@@ -1,6 +1,9 @@
 # Turn the rules of AGENTS.md into checks
 
-A rule that is only written in `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md` is a request: the agent may forget it. The `interlint-rules` skill finds the rules about your source code that no tool checks and writes the checks with you. It is one skill for every agent Interlint supports, and it works in a project that has no linter yet.
+A rule that is only written in `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md` is a request: the agent may forget it. The `interlint-rules` skill finds the rules about your source code that no tool checks and writes the checks with you. It is one skill for every agent Interlint supports, and it is for every project:
+
+- **With linters,** it reviews whether they cover all your rules about the source code, tells you which ones are missing and proposes a check for each one that can be checked.
+- **Without linters,** it also proposes the tools your rules need and sets up Interlint with them.
 
 ## Start
 

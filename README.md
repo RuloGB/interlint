@@ -28,7 +28,7 @@ The agent puts infrastructure code in the domain. Interlint tells it right away,
 
 ## Why Interlint
 
-- **From written rules to checks.** Your project has rules in `AGENTS.md`, `CLAUDE.md` or `copilot-instructions.md` and no linter? One prompt turns the ones about the source code into checks that do not depend on the agent's memory.
+- **From written rules to checks.** One prompt finds the rules of your `AGENTS.md`, `CLAUDE.md` or `copilot-instructions.md` about the source code that nothing checks yet, and turns the ones you choose into checks that do not depend on the agent's memory. It works in projects with and without linters.
 - **Your rules, enforced.** Interlint has no rules of its own. It runs your ArchUnit tests, Checkstyle, PMD, SpotBugs, JaCoCo coverage rules, ESLint, dependency-cruiser and any command of yours, such as your tests, so your build stays the single source of truth.
 - **Fixed while the context is fresh.** Checks run after edits, so the agent fixes a violation before it builds more code on top of it.
 - **No green, no done.** At task end every check runs. The agent cannot finish while a rule is broken.
@@ -97,7 +97,7 @@ Requires Node 22 or later and one of these:
 
    It writes the agent's hooks, an `interlint.yaml` with the checks it finds, and installs the `interlint-rules` skill on your computer. In a project without linters there is nothing to put in `interlint.yaml` yet: the next step creates it.
 
-3. Open your agent in the project and paste the prompt `init` prints. In a project without linters:
+3. Open your agent in the project and paste the prompt `init` prints. It is for every project, with or without linters:
 
    ```text
    Use the interlint-rules skill to turn the rules in AGENTS.md, CLAUDE.md or
@@ -105,7 +105,10 @@ Requires Node 22 or later and one of these:
    in this project.
    ```
 
-   The skill shows which of your rules can be checked. You choose which ones, and approve each check before it is turned on. It adds the tools you accept, such as ArchUnit or ESLint, proves that each check works and writes `interlint.yaml`. In a project that already has linters, the prompt asks for the rules none of them covers. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md).
+   - **Your project already has linters:** the skill reviews whether they cover all your rules about the source code. It tells you which ones are missing and proposes a check for each one that can be checked. `init` words the prompt for this case, but the one above works too.
+   - **It has none yet:** the skill also proposes the tools your rules need, such as ArchUnit or ESLint, and creates `interlint.yaml`.
+
+   In both, you choose the rules and approve each check before it is turned on, and the skill proves that each one works. See [Turn the rules of AGENTS.md into checks](docs/rules-skill.md).
 
 4. Commit `interlint.yaml` and the agent's files (`.claude/settings.json`, `.github/hooks/interlint.json`, `.codex/hooks.json` or `.opencode/`) with what the skill wrote, and go on working with your agent as usual.
 
