@@ -16,10 +16,21 @@
   "keywords": [
     "ai",
     "coding-agent",
-    "archunit",
-    "opencode",
+    "agents-md",
     "claude-code",
+    "github-copilot",
+    "copilot",
+    "codex",
+    "opencode",
     "maven",
+    "archunit",
+    "checkstyle",
+    "pmd",
+    "spotbugs",
+    "jacoco",
+    "eslint",
+    "dependency-cruiser",
+    "architecture",
     "lint"
   ],
   "bin": {
