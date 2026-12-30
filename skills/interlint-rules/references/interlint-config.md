@@ -40,6 +40,7 @@ checks:
 
 - `name`, `run`, `report` and `when` are required. `report` is `archunit` for ArchUnit tests and `exit-code` for a script or any other command.
 - `dir` is the directory the command runs in, relative to `interlint.yaml`. Use it when the project is not at the root. `triggers` are relative to it.
+- A command must not write in its project a file that git does not ignore, such as a coverage report: the project would count as changed, and its checks would run again at every task end. Add the output to `.gitignore`, or send it to `target/` or `node_modules/.cache/`.
 - Write `./mvnw`, or `mvn` without the wrapper, as the other checks do. Interlint uses `mvnd` by itself when it can.
 
 ## Protected files

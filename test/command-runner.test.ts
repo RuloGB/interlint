@@ -167,7 +167,8 @@ describe("runCommand", () => {
   })
 
   // In a Copilot hook on Windows, `mvnd` runs apart from the hook's output. The result must be the same.
-  describe.runIf(process.platform === "win32")("mvnd in a Copilot hook", () => {
+  // The first PowerShell of a CI machine can take seconds to start.
+  describe.runIf(process.platform === "win32")("mvnd in a Copilot hook", { timeout: 30_000 }, () => {
     let project: string
 
     beforeEach(() => {

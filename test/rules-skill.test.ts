@@ -130,7 +130,7 @@ describe("the interlint-rules skill", () => {
     )
     const checks = blocks.filter((block) => !block.startsWith("protected:")).map((block) => (block.startsWith("checks:") ? block : `checks:\n${block}`))
     const protectedLists = blocks.filter((block) => block.startsWith("protected:"))
-    expect(checks.length).toBe(6)
+    expect(checks.length).toBe(7)
     expect(protectedLists.length).toBe(1)
 
     for (const block of [...checks, `${checks[0]}${protectedLists[0]}`]) {
@@ -173,10 +173,10 @@ describe("the script template of the interlint-rules skill", () => {
   })
 
   /** Runs the script as Interlint does: from the project, with the edited files only after an edit. */
-  function run({ args = [], edited }: { args?: string[]; edited?: string[] } = {}) {
+  function run({ args = [], edited, dir }: { args?: string[]; edited?: string[]; dir?: string } = {}) {
     const { INTERLINT_FILES: _, ...env } = process.env
-    const { status, stdout, stderr } = spawnSync(process.execPath, [SCRIPT, ...args], {
-      cwd: projectDir,
+    const { status, stdout, stderr } = spawnSync(process.execPath, [dir === undefined ? SCRIPT : `../${SCRIPT}`, ...args], {
+      cwd: join(projectDir, dir ?? "."),
       encoding: "utf8",
       env: edited === undefined ? env : { ...env, INTERLINT_FILES: edited.join("\n") },
     })
@@ -255,6 +255,15 @@ describe("the script template of the interlint-rules skill", () => {
     expect(run({ args: ["--list"] }).stdout).toBe(covered.map((path) => `${path}: // TODO empty it\n`).join(""))
     expect(run({ edited: covered.slice(0, 1) }).status).toBe(1)
     expect(run({ edited: others.slice(0, 1) }).status).toBe(0)
+  })
+
+  it("checks one project of a workspace from its `dir`, with paths relative to it, as references/scripts.md says", () => {
+    writeFile("web/src/Cart.java", "// TODO empty it\n")
+
+    expect(run({ dir: "web", args: ["--list"] }).stdout).toBe("src/Cart.java: // TODO empty it\n")
+    expect(run({ dir: "web", edited: ["src/Cart.java"] }).status).toBe(1)
+    writeFile("scripts/interlint/todo-has-ticket.known.txt", "src/Cart.java: // TODO empty it\n")
+    expect(run({ dir: "web" }).status).toBe(0)
   })
 
   it("never writes its list of known violations", () => {

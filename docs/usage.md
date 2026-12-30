@@ -512,7 +512,7 @@ interlint check --when task-end --changed
 With `--changed`, only the checks of the projects that changed since their checks last passed run. The OpenCode plugin and the Claude Code `stop` hook use it, so the end of a task does not run the checks of a project nobody changed. A project is a check's `dir`, or the directory of `interlint.yaml` for a check without one. It counts as changed when:
 
 - an edit check call (`--when edit`, which the agent integrations run after every edit) named one of its files, whatever the file is; or
-- a file was added, changed or removed since its checks last passed, by any means, such as a shell command. Build output (`target/`), `node_modules/` and hidden directories such as `.git/` do not count. A commit does not count either: it leaves the files as they are.
+- a file was added, changed or removed since its checks last passed, by any means, such as a shell command. Build output (`target/`), `node_modules/`, hidden directories such as `.git/` and what git ignores, such as a coverage report in `.gitignore`, do not count. In a workspace, each repository or submodule follows its own ignore rules. Without git, only the first three are left out. A commit does not count either: it leaves the files as they are.
 
 With `--file <path>`, which can be repeated, only the projects that hold one of those files run. The agent integrations pass the files a subagent changed, so it gets the failures of its own projects only:
 
@@ -520,7 +520,7 @@ With `--file <path>`, which can be repeated, only the projects that hold one of 
 interlint check --when task-end --changed --file orders/src/main/java/shop/Order.java
 ```
 
-A project Interlint has not seen before counts as unchanged until something above happens, so the first task end does not run every project. A project whose checks fail stays changed, so they run again at the next task end, and so does a project changed while its checks ran, by an edit or any other means: a project is remembered with its files as the checks saw them. A check that writes files outside `target/` therefore makes its project run once more at the next task end. The state is kept in your user's state directory (`%LOCALAPPDATA%\interlint\projects` on Windows, `$XDG_STATE_HOME/interlint/projects` or `~/.local/state/interlint/projects` elsewhere), never in the project.
+A project Interlint has not seen before counts as unchanged until something above happens, so the first task end does not run every project. A project whose checks fail stays changed, so they run again at the next task end, and so does a project changed while its checks ran, by an edit or any other means: a project is remembered with its files as the checks saw them. A check that writes in its project a file that counts, such as a report that git does not ignore, therefore makes its project run again at every task end: add that file to `.gitignore`, or write it to `target/` or `node_modules/.cache/`. The state is kept in your user's state directory (`%LOCALAPPDATA%\interlint\projects` on Windows, `$XDG_STATE_HOME/interlint/projects` or `~/.local/state/interlint/projects` elsewhere), never in the project.
 
 ### Changes made between two turns
 
@@ -627,7 +627,7 @@ checks:
 - Violations show their path from the workspace root, such as `orders/infrastructure/src/main/java/com/acme/Order.java:12`.
 - A workspace can mix Maven projects and npm projects with [ESLint](#eslint) or [dependency-cruiser](#dependency-cruiser): `init` writes the checks of each, such as `web/eslint` with `dir: web`. It looks for an npm project in the root and up to three levels below it, never inside a Maven project or in `node_modules`, `dist`, `build` or `coverage`.
 - After an edit, only the `edit` checks of the project that holds the file run. A file outside every project runs nothing.
-- At the agent's task end, only the projects it changed run (see [At task end](#at-task-end)).
+- At the agent's task end, only the projects it changed run (see [At task end](#at-task-end)). A check without `dir` belongs to the workspace itself, so it runs after a change in any of its projects: give a check about one project its `dir`.
 
 ## Metrics
 

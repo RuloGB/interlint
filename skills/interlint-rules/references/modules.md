@@ -20,7 +20,7 @@ The rules of the one at the root apply to the whole project, those of any other 
 | ArchUnit | In the `@ArchTest` class the project already has; in doubt, [ask which one](archunit.md#where-the-rule-goes). Without any, in a new class of the module that depends on all the code the rule covers. If no module does, one class in each | In the class each project has. Without any, in a new one |
 | Checkstyle, PMD, SpotBugs | In the rule file the parent names | In the rule file of each project |
 | ESLint, dependency-cruiser | In the configuration at the root of the monorepo | In the configuration of each project |
-| Script | One, in `scripts/interlint/` beside `interlint.yaml` | The same, without `dir`: it also runs after an edit inside a project |
+| Script | One, in `scripts/interlint/` beside `interlint.yaml` | A rule for every project: the same, without `dir`. A rule for one project: also there, with [`dir` set to that project](scripts.md#a-rule-for-one-project-of-a-workspace) |
 
 **A linter finds nothing in a module that does not turn it on.** Interlint leaves out what it reports in a module when neither its `pom.xml` nor a parent's has the plugin in `<build><plugins>`: in `<pluginManagement>` alone it does not count. The rule would look active and never block. Name those modules in the table. Turning the linter on there changes the build, so it needs the user's agreement; ArchUnit or a script may cover them without it.
 

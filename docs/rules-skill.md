@@ -93,7 +93,7 @@ Run the skill where you ran `init`. When several folders have files of rules and
 
 - **In a Maven project with modules,** a linter rule goes in the configuration the modules share, and an ArchUnit rule in the test class you already have, in its module.
 - **In an npm monorepo,** the rules and the tools go at the root, where dependency-cruiser sees the imports between packages.
-- **In a folder with several projects,** each one gets its own rules, since each has its own configuration. A script is one for all.
+- **In a folder with several projects,** each one gets its own rules, since each has its own configuration. A script for a rule of all of them is one for all, and a script for a rule of one project runs only when that project changes.
 - **In a module that does not run a linter,** its rules do nothing: the skill names those modules, and turns the linter on only if you agree.
 
 ## Limits
