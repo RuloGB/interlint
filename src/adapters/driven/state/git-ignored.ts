@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
-import { join } from "node:path"
+import { existsSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
 
 const TIMEOUT_MS = 10_000
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -11,6 +12,7 @@ const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
  * submodules, which have ignore rules of their own.
  */
 export function gitIgnored(dir: string): ReadonlySet<string> {
+  if (!inRepository(dir)) return new Set()
   let output: string
   try {
     output = execFileSync("git", ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], {
@@ -30,4 +32,12 @@ export function gitIgnored(dir: string): ReadonlySet<string> {
   // How git names `dir` when an ignore rule matches it or a directory above it.
   if (paths.includes("./")) return new Set()
   return new Set(paths.map((path) => join(dir, path.replace(/\/$/, ""))))
+}
+
+/** Whether `dir` or a directory above it holds a repository. Asking git would start a process, slow on Windows. */
+function inRepository(dir: string): boolean {
+  for (let at = resolve(dir); ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return true
+    if (dirname(at) === at) return false
+  }
 }
