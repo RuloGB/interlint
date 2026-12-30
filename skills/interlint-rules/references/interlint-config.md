@@ -46,7 +46,7 @@ checks:
 
 ```yaml
 protected:
-  - src/test/java/**/AgentsMdRulesTest.java
+  - src/test/java/**/ArchitectureRulesTest.java # the project's ArchUnit class, or AgentsMdRulesTest if it had none
   - scripts/interlint/*
 ```
 

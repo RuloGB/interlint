@@ -75,6 +75,18 @@ describe("the interlint-rules skill", () => {
     for (const linter of ["ArchUnit", "Checkstyle", "PMD", "SpotBugs", "ESLint", "dependency-cruiser"]) expect(gates).toContain(linter)
   })
 
+  it("adds an ArchUnit rule to the class the project has, and creates one only without it", () => {
+    const step = (number: number) => skill.split("\n").find((line) => line.startsWith(`${number}. `))
+    const archunit = readFileSync(join(SKILL_DIR, "references", "archunit.md"), "utf8").replaceAll("\r\n", "\n")
+    const place = archunit.split("## Where the rule goes")[1]!.split("\n## ")[0]!
+
+    expect(place).toContain("**The project has `@ArchTest` classes:** the rule ends in one of them, never in a new class.")
+    expect(place).toMatch(/\*\*It has none[^\n]+create `AgentsMdRulesTest`/)
+    expect(step(4)).toContain("an ArchUnit rule goes in a temporary class")
+    expect(step(7)).toContain("Move the approved ArchUnit rules to the project's class")
+    expect(archunit).not.toContain(",AgentsMdRulesTest")
+  })
+
   it("covers the whole project with a rule that names no folder", () => {
     const step = (number: number) => skill.split("\n").find((line) => line.startsWith(`${number}. `))
     expect(step(4)).toContain("the whole project when it names no folder")

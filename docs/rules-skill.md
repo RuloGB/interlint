@@ -52,9 +52,9 @@ You can also ask for it in your own words, such as "use interlint-rules to check
    - **In a Maven project,** an ArchUnit test for what shows in the compiled code, such as "never call `LocalDateTime.now()` without a `Clock`", and a Checkstyle or PMD rule for what shows in one source file, such as "never call a repository inside a loop". For a bug SpotBugs already detects, it turns its detector on.
    - **In an npm project,** a dependency-cruiser rule for who imports whom, such as "the domain never imports the infrastructure", and an ESLint rule for what shows in one source file, such as "never read the system clock in the domain".
    - **In both,** a script for what only shows in the files, such as the names of your SQL migrations. The scripts go to `scripts/interlint/`, one per rule.
-3. **It proves each check:** it must report the bad examples and accept the good ones, all temporary. The good ones are the correct code closest to the bad, so the check does not block your agent for nothing. It also counts how many times your project already breaks the rule. A linter rule is proven in a temporary copy of your project, because its configuration is usually [protected](usage.md#protected-files): the real file changes once, when you approve the rule.
+3. **It proves each check:** it must report the bad examples and accept the good ones, all temporary. The good ones are the correct code closest to the bad, so the check does not block your agent for nothing. It also counts how many times your project already breaks the rule. A linter rule is proven in a temporary copy of your project, because its configuration is usually [protected](usage.md#protected-files): the real file changes once, when you approve the rule. An ArchUnit rule is proven in a temporary test class, for the same reason.
 4. **You approve each check** and when it runs: after edits or at task end. Nothing is turned on before that.
-5. **It adds the approved checks** to `interlint.yaml` and their files to [`protected:`](usage.md#protected-files), writes the approved linter rules in your configuration, and runs `interlint doctor` and `interlint check`. When it added a tool, it also runs the whole build of the project.
+5. **It adds the approved checks** to `interlint.yaml` and their files to [`protected:`](usage.md#protected-files), writes the approved linter rules in your configuration and the approved ArchUnit rules in the test class you already have, and runs `interlint doctor` and `interlint check`. It creates a class, `AgentsMdRulesTest`, only when you have no ArchUnit tests or none of them reads the code the rule covers. When it added a tool, it also runs the whole build of the project.
 
 The skill uses your agent's model, which can misread a rule: read each check before you approve it. Once approved, a check runs without AI. The skill never edits those files of rules, and does not fix the violations it finds.
 
@@ -91,7 +91,7 @@ In a project without any of them, the skill adds the first ones you accept and t
 
 Run the skill where you ran `init`. When several folders have files of rules and you named none, it asks which ones to work with; you can choose several. The files of one folder count as one, with its `.github/copilot-instructions.md`, and a `CLAUDE.md` that imports `AGENTS.md` does not repeat its rules. The rules of the one at the root apply to everything, and those of any other only to its folder.
 
-- **In a Maven project with modules,** a linter rule goes in the configuration the modules share, and an ArchUnit test in the module that already holds yours.
+- **In a Maven project with modules,** a linter rule goes in the configuration the modules share, and an ArchUnit rule in the test class you already have, in its module.
 - **In an npm monorepo,** the rules and the tools go at the root, where dependency-cruiser sees the imports between packages.
 - **In a folder with several projects,** each one gets its own rules, since each has its own configuration. A script is one for all.
 - **In a module that does not run a linter,** its rules do nothing: the skill names those modules, and turns the linter on only if you agree.

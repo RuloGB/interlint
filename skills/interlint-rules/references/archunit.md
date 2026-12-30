@@ -2,14 +2,15 @@
 
 ## Where the rule goes
 
-- Put the new rules in one class, `AgentsMdRulesTest`, beside the project's `@ArchTest` classes. Without any, use the project's base package in `src/test/java`. Copy the packages and import options of the existing `@AnalyzeClasses`, or import only production classes.
+- **The project has `@ArchTest` classes:** the rule ends in one of them, never in a new class. With several, take the one about the same subject. Its `@AnalyzeClasses` must import the code the rule covers; do not change it, since it would change the rules already there. Until the user approves the rule, write it in a temporary class beside that one, `InterlintProofTest`, with the same `@AnalyzeClasses`. See "Move it to the project's class".
+- **It has none, or none imports the code the rule covers:** create `AgentsMdRulesTest` and leave the rules there. Put it beside the existing classes or, without any, in the project's base package in `src/test/java`, and import only production classes.
 - In a project with modules, use the module whose tests already hold the `@ArchTest` classes: its classpath must see the code the rule covers. See [modules.md](modules.md).
-- One `@ArchTest static final ArchRule` per rule, named after the rule. `.because(...)` tells the agent why, and what to do instead.
+- One `@ArchTest static final ArchRule` per rule, named after the rule, or as the project's class names its own. `.because(...)` tells the agent why, and what to do instead.
 - Without ArchUnit in the build, propose adding it with test scope (`archunit-junit5` with JUnit 5) and say which rules it would cover. Look up the current version; do not write one from memory.
 
 ## Prove it
 
-1. Run the class alone with the project's Maven, as `./mvnw -q test -Dtest=AgentsMdRulesTest`. On Windows use `mvnw.cmd` from PowerShell, with each `-D` option in quotes: `'-Dtest=ArchitectureRulesTest,AgentsMdRulesTest' '-Dpmd.skip'`. PowerShell splits them at the dot or the comma without quotes. In `interlint.yaml` they need none. Reuse the `-D...skip` and module options of the `architecture` check.
+1. Run the class that holds the new rules alone, with the project's Maven, as `./mvnw -q test -Dtest=InterlintProofTest`. On Windows use `mvnw.cmd` from PowerShell, with each `-D` option in quotes: `'-Dtest=InterlintProofTest' '-Dpmd.skip'`. PowerShell splits them at the dot or the comma without quotes. In `interlint.yaml` they need none. Reuse the `-D...skip` and module options of the `architecture` check.
 2. Count the violations the rule reports. They are the ones the project already has.
 3. Add temporary production classes. Do not change an existing class for this.
    - **Bad:** one for each way of breaking the rule, such as each overload of a forbidden method.
@@ -38,6 +39,15 @@ static final ArchRule DOMAIN_THROWS_ITS_OWN_EXCEPTIONS = noClasses()
 
 The static imports: `DescribedPredicate.not`, `JavaCall.Predicates.target`, `HasOwner.Predicates.With.owner`, and `assignableTo` and `resideInAPackage` of `JavaClass.Predicates`.
 
+## Move it to the project's class
+
+Once the user approves the rule, and only when it was proven in the temporary class:
+
+1. Add it to the project's class as it was proven, with its imports. Change nothing else there. If the class is in `protected`, follow [interlint-config.md](interlint-config.md#change-a-protected-file).
+2. Delete `InterlintProofTest`.
+3. If the user accepted violations, freeze the rule now, in its final class, as the next section says.
+4. Run the project's class: all its rules must pass. Put back one bad example, see the new rule report it, and delete it.
+
 ## Violations the project already has
 
 When the user accepts them for now, freeze the rule:
@@ -56,8 +66,8 @@ static final ArchRule NOW_NEEDS_A_CLOCK = FreezingArchRule.freeze(noClasses()
 
 ## Add it to Interlint
 
-- With an `architecture` check, add the class to its `-Dtest=`: `-Dtest=ArchitectureRulesTest,AgentsMdRulesTest`. Do not add a second ArchUnit check: it would build the project twice.
-- Without one, add it. The name, `report` and timing are those `interlint init` would write:
+- With an `architecture` check that already runs the class, there is nothing to add. If its `-Dtest=` leaves the class out, add it there, separated by a comma. Do not add a second ArchUnit check: it would build the project twice.
+- Without one, add it, with the class that holds the rules. The name, `report` and timing are those `interlint init` would write:
 
 ```yaml
   - name: architecture
@@ -68,4 +78,4 @@ static final ArchRule NOW_NEEDS_A_CLOCK = FreezingArchRule.freeze(noClasses()
     lines: 200
 ```
 
-- Add the class to `protected`.
+- Add the class to `protected`, unless it is already there.
