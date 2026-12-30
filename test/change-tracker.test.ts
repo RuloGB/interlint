@@ -1,7 +1,8 @@
+import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fileChangeTracker } from "../src/adapters/driven/state/change-tracker.js"
 
 let projectDir: string
@@ -135,6 +136,111 @@ describe("fileChangeTracker", () => {
     writeFileSync(blocked, "not a directory")
 
     expect(fileChangeTracker(join(blocked, "projects")).lookup(projectDir).changed).toBe(true)
+  })
+})
+
+describe("files git ignores", () => {
+  const gitInit = (path = ".") => {
+    mkdirSync(join(projectDir, path), { recursive: true })
+    execFileSync("git", ["init", "--quiet"], { cwd: join(projectDir, path) })
+  }
+
+  it("stays unchanged after its checks pass when one of them wrote only ignored files, such as a coverage report", () => {
+    gitInit()
+    write(".gitignore", "tests/coverage\n*.log\n")
+    const tracker = fileChangeTracker(stateDir)
+    tracker.touch(projectDir)
+    const seen = tracker.lookup(projectDir)
+
+    write("tests/coverage/lcov.info", "1")
+    write("domain/build.log", "1")
+    tracker.accept(projectDir, seen)
+
+    expect(tracker.lookup(projectDir).changed).toBe(false)
+  })
+
+  it("still counts a tracked or new file of the same project", () => {
+    gitInit()
+    write(".gitignore", "generated/\n")
+    write("generated/kept.ts", "1")
+    execFileSync("git", ["add", "--force", "generated/kept.ts"], { cwd: projectDir, stdio: "ignore" })
+    const tracker = fileChangeTracker(stateDir)
+    tracker.lookup(projectDir)
+
+    write("generated/kept.ts", "changed")
+    expect(tracker.lookup(projectDir).changed).toBe(true)
+
+    tracker.accept(projectDir, tracker.lookup(projectDir))
+    write("domain/src/main/java/shop/Customer.java", "class Customer {}")
+    expect(tracker.lookup(projectDir).changed).toBe(true)
+  })
+
+  it("follows the ignore rules of each repository of a workspace, such as its submodules", () => {
+    gitInit()
+    gitInit("front")
+    write("front/.gitignore", "tests/coverage\n")
+    write("front/src/a.ts", "1")
+    const tracker = fileChangeTracker(stateDir)
+    tracker.lookup(projectDir)
+
+    write("front/tests/coverage/lcov.info", "1")
+    expect(tracker.lookup(projectDir).changed).toBe(false)
+    write("front/src/a.ts", "changed")
+    expect(tracker.lookup(projectDir).changed).toBe(true)
+  })
+
+  it("counts the files of a repository that the one around it ignores", () => {
+    gitInit()
+    write(".gitignore", "repos/\n")
+    gitInit("repos/api")
+    write("repos/api/src/a.ts", "1")
+    const tracker = fileChangeTracker(stateDir)
+    tracker.lookup(projectDir)
+
+    write("repos/api/src/a.ts", "changed")
+
+    expect(tracker.lookup(projectDir).changed).toBe(true)
+  })
+
+  it("counts the files of a project inside a directory its repository ignores", () => {
+    gitInit()
+    write(".gitignore", "sandbox/\n")
+    write("sandbox/src/a.ts", "1")
+    const sandbox = join(projectDir, "sandbox")
+    const tracker = fileChangeTracker(stateDir)
+    tracker.lookup(sandbox)
+
+    write("sandbox/src/a.ts", "changed")
+
+    expect(tracker.lookup(sandbox).changed).toBe(true)
+  })
+
+  it("follows the project's own ignore rules inside a git hook, which points git at the repository it runs for", () => {
+    gitInit()
+    write(".gitignore", "tests/coverage\n")
+    gitInit("other")
+    const tracker = fileChangeTracker(stateDir)
+    tracker.lookup(projectDir)
+    vi.stubEnv("GIT_DIR", join(projectDir, "other", ".git"))
+    vi.stubEnv("GIT_WORK_TREE", join(projectDir, "other"))
+    vi.stubEnv("GIT_INDEX_FILE", join(projectDir, "other", ".git", "index"))
+    try {
+      write("tests/coverage/lcov.info", "1")
+
+      expect(tracker.lookup(projectDir).changed).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it("still moves the project's last change, so the reports of a build before it do not count", () => {
+    gitInit()
+    write(".gitignore", "local.properties\n")
+    write("local.properties", "1")
+    const later = Math.floor(Date.now() / 1000) + 60
+    utimesSync(join(projectDir, "local.properties"), later, later)
+
+    expect(fileChangeTracker(stateDir).lookup(projectDir).lastModifiedMs).toBe(later * 1000)
   })
 })
 
