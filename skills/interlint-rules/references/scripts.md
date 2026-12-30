@@ -50,3 +50,20 @@ When the user accepts them for now, write the output of `--list`, as it is, to `
 - Name the check after the rule: it is what the agent and the metrics show.
 - `triggers` holds the same files as `covers`. Without it, an edit of any file runs the script.
 - Add `scripts/interlint/*` to `protected` once. It covers the scripts and their lists.
+
+### A rule for one project of a workspace
+
+Set `dir` to that project. Without it, the script runs at task end after a change in any project, since `triggers` only decides which edits run it.
+
+```yaml
+  - name: web/file-names
+    dir: web
+    run: node ../scripts/interlint/web-file-names.mjs
+    report: exit-code
+    when: edit
+    triggers:
+      - "src/**/*.vue"
+```
+
+- The script stays in `scripts/interlint/` beside `interlint.yaml`, so `run` goes up from `dir`.
+- `ROOTS`, `covers`, `triggers` and the known violations are relative to `dir`: `src`, not `web/src`. With the prefix, the script finds no file and always passes.
