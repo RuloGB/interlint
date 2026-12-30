@@ -28,6 +28,7 @@ function writeFile(path: string, content: string) {
 
 describe("the interlint-rules skill", () => {
   const skill = readFileSync(join(SKILL_DIR, "SKILL.md"), "utf8").replaceAll("\r\n", "\n")
+  const step = (number: number) => skill.split("\n").find((line) => line.startsWith(`${number}. `))
 
   it("has the name of its directory and a description every client can read", () => {
     const frontmatter = parse(/^---\n([\s\S]+?)\n---\n/.exec(skill)![1]!)
@@ -54,7 +55,7 @@ describe("the interlint-rules skill", () => {
   it("finds the rules in every file the agents read, and leaves out those that are not about the source code", () => {
     const modules = readFileSync(join(SKILL_DIR, "references", "modules.md"), "utf8")
     for (const file of ["`AGENTS.md`", "`CLAUDE.md`", "`.github/copilot-instructions.md`"]) {
-      expect(skill.split("\n").find((line) => line.startsWith("1. "))).toContain(file)
+      expect(step(1)).toContain(file)
       expect(modules).toContain(file)
     }
     expect(skill).toContain("| Is not about the source code: ")
@@ -75,20 +76,20 @@ describe("the interlint-rules skill", () => {
     for (const linter of ["ArchUnit", "Checkstyle", "PMD", "SpotBugs", "ESLint", "dependency-cruiser"]) expect(gates).toContain(linter)
   })
 
-  it("adds an ArchUnit rule to the class the project has, and creates one only without it", () => {
-    const step = (number: number) => skill.split("\n").find((line) => line.startsWith(`${number}. `))
+  it("adds an ArchUnit rule to the class the project has, asks in doubt, and creates one only without any", () => {
     const archunit = readFileSync(join(SKILL_DIR, "references", "archunit.md"), "utf8").replaceAll("\r\n", "\n")
     const place = archunit.split("## Where the rule goes")[1]!.split("\n## ")[0]!
 
-    expect(place).toContain("**The project has `@ArchTest` classes:** the rule ends in one of them, never in a new class.")
-    expect(place).toMatch(/\*\*It has none[^\n]+create `AgentsMdRulesTest`/)
+    expect(place).toContain("**The project has `@ArchTest` classes:** the rule ends in one of them, never in a new class of yours.")
+    expect(place).toContain("ask the user which of them it goes in, and wait")
+    expect(place).toContain("**It has none:** create `AgentsMdRulesTest`")
+    expect(step(3)).toContain("which of the project's `@ArchTest` classes")
     expect(step(4)).toContain("an ArchUnit rule goes in a temporary class")
     expect(step(7)).toContain("Move the approved ArchUnit rules to the project's class")
     expect(archunit).not.toContain(",AgentsMdRulesTest")
   })
 
   it("covers the whole project with a rule that names no folder", () => {
-    const step = (number: number) => skill.split("\n").find((line) => line.startsWith(`${number}. `))
     expect(step(4)).toContain("the whole project when it names no folder")
     expect(step(5)).toContain("in each folder the rule covers")
 

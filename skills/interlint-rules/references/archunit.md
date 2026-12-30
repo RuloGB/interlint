@@ -2,8 +2,8 @@
 
 ## Where the rule goes
 
-- **The project has `@ArchTest` classes:** the rule ends in one of them, never in a new class. With several, take the one about the same subject. Its `@AnalyzeClasses` must import the code the rule covers; do not change it, since it would change the rules already there. Until the user approves the rule, write it in a temporary class beside that one, `InterlintProofTest`, with the same `@AnalyzeClasses`. See "Move it to the project's class".
-- **It has none, or none imports the code the rule covers:** create `AgentsMdRulesTest` and leave the rules there. Put it beside the existing classes or, without any, in the project's base package in `src/test/java`, and import only production classes.
+- **The project has `@ArchTest` classes:** the rule ends in one of them, never in a new class of yours. Take the one about the same subject whose `@AnalyzeClasses` imports the code the rule covers. When several fit or none does, ask the user which of them it goes in, and wait. Say what each one imports: widening an `@AnalyzeClasses` also widens the rules already there, so do it only if the user agrees. Until the user approves the rule, write it in a temporary class beside that one, `InterlintProofTest`, with the `@AnalyzeClasses` that class will have. See "Move it to the project's class".
+- **It has none:** create `AgentsMdRulesTest` in the project's base package in `src/test/java`, import only production classes, and leave the rules there.
 - In a project with modules, use the module whose tests already hold the `@ArchTest` classes: its classpath must see the code the rule covers. See [modules.md](modules.md).
 - One `@ArchTest static final ArchRule` per rule, named after the rule, or as the project's class names its own. `.because(...)` tells the agent why, and what to do instead.
 - Without ArchUnit in the build, propose adding it with test scope (`archunit-junit5` with JUnit 5) and say which rules it would cover. Look up the current version; do not write one from memory.
@@ -43,7 +43,7 @@ The static imports: `DescribedPredicate.not`, `JavaCall.Predicates.target`, `Has
 
 Once the user approves the rule, and only when it was proven in the temporary class:
 
-1. Add it to the project's class as it was proven, with its imports. Change nothing else there. If the class is in `protected`, follow [interlint-config.md](interlint-config.md#change-a-protected-file).
+1. Add it to the project's class as it was proven, with its imports. Change nothing else there, except an `@AnalyzeClasses` the user agreed to widen. If the class is in `protected`, follow [interlint-config.md](interlint-config.md#change-a-protected-file).
 2. Delete `InterlintProofTest`.
 3. If the user accepted violations, freeze the rule now, in its final class, as the next section says.
 4. Run the project's class: all its rules must pass. Put back one bad example, see the new rule report it, and delete it.

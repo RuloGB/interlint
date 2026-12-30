@@ -17,7 +17,7 @@ The rules of the one at the root apply to the whole project, those of any other 
 
 | Check | Reactor or npm monorepo | Workspace |
 |---|---|---|
-| ArchUnit | In the `@ArchTest` class the project already has, in its module. Without any, in the one that depends on all the code the rule covers. If none does, one class in each module | In the class each project has, or one new class in each |
+| ArchUnit | In the `@ArchTest` class the project already has; in doubt, [ask which one](archunit.md#where-the-rule-goes). Without any, in a new class of the module that depends on all the code the rule covers. If no module does, one class in each | In the class each project has. Without any, in a new one |
 | Checkstyle, PMD, SpotBugs | In the rule file the parent names | In the rule file of each project |
 | ESLint, dependency-cruiser | In the configuration at the root of the monorepo | In the configuration of each project |
 | Script | One, in `scripts/interlint/` beside `interlint.yaml` | The same, without `dir`: it also runs after an edit inside a project |
